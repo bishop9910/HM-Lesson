@@ -89,7 +89,12 @@ func (c *Client) postSubscribe(ctx context.Context, endpoint, token string, payl
 		return fmt.Errorf("读取订阅消息响应: %w", err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("订阅消息接口 HTTP %d", resp.StatusCode)
+		snippet := strings.TrimSpace(string(raw))
+		if len(snippet) > 240 {
+			snippet = snippet[:240]
+		}
+		// 带上少量响应体，便于定位云调用网关的 502；token 已脱敏。
+		return fmt.Errorf("订阅消息接口 HTTP %d（%s）: %s", resp.StatusCode, redact(endpoint, token), redact(snippet, token))
 	}
 	var out struct {
 		ErrCode int    `json:"errcode"`

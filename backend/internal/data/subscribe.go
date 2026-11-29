@@ -108,11 +108,11 @@ LIMIT ? FOR UPDATE`, limit).Scan(&pending).Error; err != nil {
 			Page        string
 			Payload     []byte
 			Attempts    int
-			// 列名是 openid，GORM 默认会把 OpenID 映射成 open_id，必须显式指定列。
-			OpenID sql.NullString `gorm:"column:openid"`
+			// GORM 默认把 OpenID 映射成 open_id，SQL 里必须显式别名，否则永远扫到空值。
+			OpenID sql.NullString
 		}
 		if err := tx.Raw(`
-SELECT d.id, d.guardian_id, d.template_key, d.page, d.payload, d.attempts, g.openid
+SELECT d.id, d.guardian_id, d.template_key, d.page, d.payload, d.attempts, g.openid AS open_id
 FROM notification_deliveries d
 JOIN guardians g ON g.id = d.guardian_id
 WHERE d.id IN (?)`, ids).Scan(&rows).Error; err != nil {
