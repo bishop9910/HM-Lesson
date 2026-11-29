@@ -25,6 +25,37 @@ interface LedgerEntry {
   occurred_at: string;
 }
 
+interface RecordingService {
+  id: string;
+  student_id: string;
+  student_name: string;
+  name: string;
+  start_at: string;
+  end_at: string;
+  note: string;
+  status: string;
+  remaining_days: number;
+}
+
+interface StudentOption {
+  id: string;
+  name: string;
+  grade: string;
+}
+
+const tab = ref<"hours" | "recording">("hours");
+const services = ref<RecordingService[]>([]);
+const serviceLoading = ref(false);
+const students = ref<StudentOption[]>([]);
+const showCreate = ref(false);
+const form = ref({ student_id: "", name: "录播课服务", start: "", end: "", note: "" });
+
+const serviceStatusLabel: Record<string, string> = {
+  upcoming: "未开始",
+  active: "服务中",
+  ended: "已结束",
+};
+
 const items = ref<LessonAccount[]>([]);
 const loading = ref(true);
 const error = ref("");
@@ -139,7 +170,86 @@ function fmt(iso: string): string {
   return `${d.getMonth() + 1}月${d.getDate()}日 ${`${d.getHours()}`.padStart(2, "0")}:${`${d.getMinutes()}`.padStart(2, "0")}`;
 }
 
-onShow(load);
+function dateOnly(iso: string): string {
+  const d = new Date(iso);
+  const m = `${d.getMonth() + 1}`.padStart(2, "0");
+  const day = `${d.getDate()}`.padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+async function loadServices(): Promise<void> {
+  serviceLoading.value = true;
+  try {
+    const res = await request<{ items: RecordingService[] }>("/api/v1/recording-services", "GET");
+    services.value = res.items;
+  } catch (e) {
+    uni.showToast({ title: e instanceof ApiError ? e.message : "加载录播服务失败", icon: "none" });
+  } finally {
+    serviceLoading.value = false;
+  }
+}
+
+function switchTab(next: "hours" | "recording"): void {
+  tab.value = next;
+  if (next === "recording" && services.value.length === 0) void loadServices();
+}
+
+async function openCreate(): Promise<void> {
+  if (students.value.length === 0) {
+    try {
+      const res = await request<{ items: StudentOption[] }>("/api/v1/students?page=1&page_size=200&status=active", "GET");
+      students.value = res.items;
+    } catch {
+      students.value = [];
+    }
+  }
+  showCreate.value = true;
+}
+
+function studentName(id: string): string {
+  return students.value.find((s) => s.id === id)?.name ?? id;
+}
+
+async function createService(): Promise<void> {
+  if (!form.value.student_id || !form.value.start || !form.value.end) {
+    uni.showToast({ title: "请选择学员与起止日期", icon: "none" });
+    return;
+  }
+  saving.value = true;
+  try {
+    await request(`/api/v1/students/${form.value.student_id}/recording-services`, "POST", {
+      name: form.value.name.trim() || "录播课服务",
+      start_at: new Date(`${form.value.start}T00:00:00+08:00`).toISOString(),
+      end_at: new Date(`${form.value.end}T23:59:59+08:00`).toISOString(),
+      note: form.value.note.trim(),
+    });
+    uni.showToast({ title: "已登记", icon: "success" });
+    showCreate.value = false;
+    form.value = { student_id: "", name: "录播课服务", start: "", end: "", note: "" };
+    await loadServices();
+  } catch (e) {
+    uni.showToast({ title: e instanceof ApiError ? e.message : "登记失败", icon: "none" });
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function removeService(item: RecordingService): Promise<void> {
+  const res = await uni.showModal({ title: "删除服务期", content: `删除 ${item.student_name} 的「${item.name}」？`, confirmText: "删除" });
+  if (!res.confirm) return;
+  try {
+    await request(`/api/v1/students/${item.student_id}/recording-services/${item.id}`, "DELETE");
+    uni.showToast({ title: "已删除", icon: "success" });
+    await loadServices();
+  } catch (e) {
+    uni.showToast({ title: e instanceof ApiError ? e.message : "删除失败", icon: "none" });
+  }
+}
+
+onShow(() => {
+  if (tab.value === "hours") void load();
+  else void loadServices();
+});
 </script>
 
 <template>
@@ -149,6 +259,12 @@ onShow(load);
       <text class="sub">余额 ≤ {{ threshold }} 标红</text>
     </view>
 
+    <view class="tabs">
+      <text class="tab" :class="{ on: tab === 'hours' }" @tap="switchTab('hours')">按课时</text>
+      <text class="tab" :class="{ on: tab === 'recording' }" @tap="switchTab('recording')">录播服务</text>
+    </view>
+
+    <template v-if="tab === 'hours'">
     <view v-if="loading" class="hint">加载中…</view>
     <view v-else-if="error" class="hint error" @tap="load">{{ error }}，点此重试</view>
     <view v-else-if="items.length === 0" class="hint">还没有学员，先在学员档案里建档。</view>
@@ -185,6 +301,51 @@ onShow(load);
         <text v-if="entry.reason" class="ledger-reason">{{ entry.reason }}</text>
       </view>
     </view>
+    </template>
+
+    <template v-else>
+      <view class="head-row">
+        <text class="sub">学员级服务期，剩余天数按到期日计算</text>
+        <button class="btn small" @tap="openCreate">登记服务期</button>
+      </view>
+      <view v-if="serviceLoading" class="hint">加载中…</view>
+      <view v-else-if="services.length === 0" class="hint">还没有录播服务期，点右上角登记。</view>
+      <view v-for="item in services" :key="item.id" class="card">
+        <view class="row">
+          <text class="name">{{ item.student_name }}</text>
+          <text class="balance" :class="{ low: item.status === 'active' && item.remaining_days <= 7 }">
+            {{ item.status === "ended" ? "已结束" : `剩余 ${item.remaining_days} 天` }}
+          </text>
+        </view>
+        <text class="meta">{{ item.name }} · {{ dateOnly(item.start_at) }} 至 {{ dateOnly(item.end_at) }}</text>
+        <view class="row foot-row">
+          <text class="badge" :class="item.status">{{ serviceStatusLabel[item.status] || item.status }}</text>
+          <text class="link danger" @tap="removeService(item)">删除</text>
+        </view>
+        <text v-if="item.note" class="meta">{{ item.note }}</text>
+      </view>
+    </template>
+
+    <view v-if="showCreate" class="sheet" @tap.self="showCreate = false">
+      <view class="sheet-head">
+        <text class="sheet-title">登记录播服务期</text>
+        <text class="link" @tap="showCreate = false">关闭</text>
+      </view>
+      <picker :range="students" range-key="name" @change="form.student_id = students[Number($event.detail.value)]?.id || ''">
+        <view class="picker">{{ form.student_id ? studentName(form.student_id) : "选择学员" }}</view>
+      </picker>
+      <input v-model="form.name" class="input" placeholder="服务名称，如：秋季录播课" />
+      <view class="date-row">
+        <picker mode="date" :value="form.start" @change="form.start = $event.detail.value">
+          <view class="picker">{{ form.start || "开始日期" }}</view>
+        </picker>
+        <picker mode="date" :value="form.end" @change="form.end = $event.detail.value">
+          <view class="picker">{{ form.end || "结束日期" }}</view>
+        </picker>
+      </view>
+      <input v-model="form.note" class="input" placeholder="备注（可选）" />
+      <button class="btn" :loading="saving" @tap="createService">保存</button>
+    </view>
   </view>
 </template>
 
@@ -194,6 +355,19 @@ onShow(load);
 .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 20rpx; }
 .title { font-size: 34rpx; font-weight: 700; }
 .sub { color: $hm-muted; font-size: 23rpx; }
+.tabs { display: flex; gap: 8rpx; margin-bottom: 20rpx; border-bottom: 1rpx solid $hm-rule; }
+.tab { padding: 14rpx 26rpx; font-size: 26rpx; color: $hm-muted; border-bottom: 3rpx solid transparent; }
+.tab.on { color: $hm-primary-strong; border-bottom-color: $hm-primary; font-weight: 600; }
+.head-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16rpx; }
+.btn.small { margin: 0; padding: 0 20rpx; height: 60rpx; line-height: 60rpx; font-size: 23rpx; }
+.picker { background: $hm-paper-deep; border-radius: 12rpx; padding: 22rpx 20rpx; font-size: 25rpx; text-align: center; margin-top: 16rpx; }
+.date-row { display: flex; gap: 16rpx; }
+.date-row picker { flex: 1; }
+.foot-row { margin-top: 12rpx; }
+.badge { font-size: 21rpx; color: $hm-muted; }
+.badge.active { color: $hm-primary; }
+.badge.upcoming { color: #b45309; }
+.link.danger { color: $hm-danger; }
 .card { background: $hm-surface; border: 1rpx solid $hm-rule; border-radius: $hm-radius; padding: 24rpx; margin-bottom: 16rpx; }
 .row { display: flex; justify-content: space-between; align-items: center; }
 .name { font-size: 29rpx; font-weight: 600; }

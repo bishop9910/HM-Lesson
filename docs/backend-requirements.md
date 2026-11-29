@@ -5,6 +5,8 @@
 > 读者：后端开发、测试、后续接手的 AI Agent
 > 关联：[README](../README.md) · [data-model.md](data-model.md) · [frontend-requirements.md](frontend-requirements.md) · [deploy-wechat-cloudrun.md](deploy-wechat-cloudrun.md) · [open-questions.md](open-questions.md)
 
+> 📌 **2026-11-29 变更已确认（Q29–Q38 全 A，实施中）**：新增学员标签/年级枚举、录播服务期、任务课程类型与年级范围、资料 audience、录播自主提交/反馈、学情时间线。业务规则与接口清单以 [`m10-implementation.md`](m10-implementation.md) §3–§4 与 [`decisions.md`](decisions.md) ADR-033～036 为准；本文 §3–§7 的旧规则不变，新规则待实现完成后并入正文。
+
 ---
 
 ## 1. 范围与约束
@@ -299,6 +301,20 @@ backend/
 - 小批量（≤1000 行）可在请求内生成，但响应仍只返回 `fileID`，不直接回传文件字节。
 - 格式：`.xlsx`（主）；`.csv`（UTF-8 BOM）仅后台/运维下载，不作为小程序主路径。
 - 导出行为写审计（谁、什么条件、多少行）；文件保留 7 天，job 清理。
+
+### 3.10 M10 标签 / 录播 / 学情（2026-11-29，Q29–Q38 已确认）
+
+> 实现口径见 [`m10-implementation.md`](m10-implementation.md)；表见 `data-model.md` §3.9；决策 ADR-033～036。
+
+- **学员筛选**：`GET /api/v1/students` 支持 `groups`、`grades`、`courses`（逗号分隔多值）。同字段 OR、跨字段 AND；`courses` 命中 `student_tags.dimension='course'`；`grade` 统一枚举 `c1/c2/c3/g1/g2/g3/other`，写入时 `NormalizeGrade`（中文别名兼容，无法识别落 other）。
+- **学员标签**：create/update 接受 `course_tags: string[]`（`class/one_on_one/recording`），服务端去重、校验、空时按 `group_code` 推断；`studentDTO` 返回 `course_tags`。
+- **录播服务期**：`GET/POST /api/v1/students/{id}/recording-services`、`PATCH/DELETE .../{sid}`（写操作 owner）、`GET /api/v1/recording-services`（教师总览，≤500 条）。返回 `status=upcoming|active|ended` 与 `remaining_days`；不写课时账户/流水。
+- **录播提交**：`GET /api/v1/recording-submissions`（教师，可按 `status/student_id` 过滤）、`PATCH /api/v1/recording-submissions/{id}/review`；家长 `GET/POST /api/v1/portal/recording-submissions`。家长提交必须经 `student_guardians` + active 校验；`file_ids ≤9`；`reviewed/returned`，`returned` 必须填 `feedback`，`score 0–100`。
+- **学情时间线**：`GET/POST /api/v1/students/{id}/observations`、`PATCH/DELETE .../{oid}`；staff 可见全部，家长只可见 `visible_to_guardian=1`（`scope=guardian`）。`category ∈ study/homework/communication/other`，`content ≤2000`。
+- **作业汇总**：`GET /api/v1/students/{id}/homework-summary` 实时聚合 task_assignments + tasks（total/submitted/reviewed/pending/overdue + 最近 20 条，含 `is_late`）；不建汇总表。
+- **资料 audience**：`GET/PUT /api/v1/materials/{id}/audiences`（GET staff，PUT owner；≤50 条）。类型 `group/course/grade/student`；有 audience 时门户按 OR 命中，无 audience 回退 `material_visibility` 矩阵；家长侧仍先校验有效绑定。
+- **任务筛选**：`GET /api/v1/tasks` 支持 `from/to/course_type/grade`；时间用 `COALESCE(due_at, created_at)`；`grade` 命中 `task_grades`；创建任务接受 `course_type`（class/one_on_one）与 `grades`，发布时按受众学员当前年级写 `task_grades`。
+- **时段详情**：`GET /api/v1/slots` 的 DTO 增加 `student_id/grade/guardian_name/attendance/consumed_at`；周视图仍复用 `from/to`，不做拖拽排课。
 
 ## 4. 权限模型与安全
 

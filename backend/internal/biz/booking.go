@@ -52,8 +52,13 @@ type Slot struct {
 	Status        string
 	Note          string
 	BookingID     string
+	StudentID     string
 	StudentName   string
+	Grade         string
+	GuardianName  string
 	BookingStatus string
+	Attendance    string
+	ConsumedAt    *time.Time
 }
 
 // Booking 是一条预约记录。

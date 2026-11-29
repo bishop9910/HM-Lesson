@@ -379,19 +379,85 @@ func (r *materialRepo) DeleteMaterial(ctx context.Context, id string) error {
 	})
 }
 
-// portalMaterialSelect 只保留「已发布 + 分类矩阵允许 + 该家长有在读学员属于该分组」的资料。
+func (r *materialRepo) ListAudiences(ctx context.Context, materialID string) ([]biz.MaterialAudience, error) {
+	rows, err := r.db.WithContext(ctx).Raw(
+		`SELECT audience_type, audience_value FROM material_audiences WHERE material_id = ? ORDER BY audience_type, audience_value`,
+		materialID).Rows()
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]biz.MaterialAudience, 0, 8)
+	for rows.Next() {
+		var a biz.MaterialAudience
+		if err := rows.Scan(&a.Type, &a.Value); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func (r *materialRepo) SetAudiences(ctx context.Context, materialID string, audiences []biz.MaterialAudience) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var count int
+		if err := tx.Raw(`SELECT COUNT(*) FROM materials WHERE id = ?`, materialID).Scan(&count).Error; err != nil {
+			return err
+		}
+		if count == 0 {
+			return biz.ErrMaterialNotFound
+		}
+		if err := tx.Exec(`DELETE FROM material_audiences WHERE material_id = ?`, materialID).Error; err != nil {
+			return err
+		}
+		for _, a := range audiences {
+			if err := tx.Exec(
+				`INSERT INTO material_audiences (id, material_id, audience_type, audience_value, created_at)
+				 VALUES (?, ?, ?, ?, NOW(3))`,
+				biz.NewID(), materialID, a.Type, a.Value).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// portalMaterialSelect 只保留「已发布 + 该家长某个在读学员可见」的资料：
+// 配了 material_audiences 的资料按 audience OR 命中（group/course/grade/student）；
+// 未配的按分类矩阵 material_visibility 回退，保持旧行为。
 const portalMaterialSelect = `
 SELECT m.id, m.category_id, m.title, m.description, COALESCE(m.grade,'') AS grade,
        m.status, m.file_ids, m.published_at, m.created_by, m.created_at, m.updated_at,
        c.name AS category_name, c.code AS category_code,
-       GROUP_CONCAT(DISTINCT v.group_code) AS visible_groups
+       COALESCE((SELECT GROUP_CONCAT(DISTINCT v.group_code) FROM material_visibility v
+                 WHERE v.category_id = m.category_id AND v.visible = 1), '') AS visible_groups
 FROM materials m
 JOIN material_categories c ON c.id = m.category_id
-JOIN material_visibility v ON v.category_id = m.category_id AND v.visible = 1
-JOIN students s ON s.group_code = v.group_code AND s.status = 'active' AND s.archived_at IS NULL
-JOIN student_guardians sg ON sg.student_id = s.id
-JOIN guardians g ON g.id = sg.guardian_id AND g.status = 'active'
-WHERE m.status = 'published' AND sg.guardian_id = ?`
+WHERE m.status = 'published'
+  AND EXISTS (
+    SELECT 1 FROM student_guardians sg
+    JOIN guardians g ON g.id = sg.guardian_id AND g.status = 'active'
+    JOIN students s ON s.id = sg.student_id AND s.status = 'active' AND s.archived_at IS NULL
+    WHERE sg.guardian_id = ?
+      AND (
+        CASE WHEN EXISTS (SELECT 1 FROM material_audiences a WHERE a.material_id = m.id) THEN
+          EXISTS (
+            SELECT 1 FROM material_audiences a
+            WHERE a.material_id = m.id AND (
+              (a.audience_type = 'group' AND a.audience_value = s.group_code)
+              OR (a.audience_type = 'grade' AND a.audience_value = s.grade)
+              OR (a.audience_type = 'student' AND a.audience_value = s.id)
+              OR (a.audience_type = 'course' AND EXISTS (
+                SELECT 1 FROM student_tags st
+                WHERE st.student_id = s.id AND st.dimension = 'course' AND st.value = a.audience_value))
+            )
+          )
+        ELSE
+          EXISTS (SELECT 1 FROM material_visibility v2
+                  WHERE v2.category_id = m.category_id AND v2.visible = 1 AND v2.group_code = s.group_code)
+        END
+      )
+  )`
 
 type portalMaterialRow struct {
 	ID            string
@@ -436,7 +502,6 @@ func (r portalMaterialRow) toBiz() biz.Material {
 func (r *materialRepo) PortalMaterials(ctx context.Context, guardianID string) ([]biz.Material, error) {
 	var rows []portalMaterialRow
 	err := r.db.WithContext(ctx).Raw(portalMaterialSelect+`
- GROUP BY m.id, c.sort, c.name, c.code
  ORDER BY c.sort, m.published_at DESC`, guardianID).Scan(&rows).Error
 	if err != nil {
 		return nil, err
@@ -457,8 +522,7 @@ func splitGroups(raw string) []string {
 
 func (r *materialRepo) PortalMaterial(ctx context.Context, guardianID, materialID string) (*biz.Material, error) {
 	var rows []portalMaterialRow
-	err := r.db.WithContext(ctx).Raw(portalMaterialSelect+` AND m.id = ?
- GROUP BY m.id, c.sort, c.name, c.code`, guardianID, materialID).Scan(&rows).Error
+	err := r.db.WithContext(ctx).Raw(portalMaterialSelect+` AND m.id = ?`, guardianID, materialID).Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}

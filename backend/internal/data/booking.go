@@ -25,7 +25,10 @@ func NewBookingRepo(db *gorm.DB) biz.BookingRepo {
 
 const slotSelect = `
 SELECT s.id, s.staff_id, st.name, s.start_at, s.end_at, s.status, s.note,
-       COALESCE(b.id, ''), COALESCE(stu.name, ''), COALESCE(b.status, '')
+       COALESCE(b.id, ''), COALESCE(b.student_id, ''), COALESCE(stu.name, ''), COALESCE(stu.grade, ''),
+       COALESCE((SELECT g.name FROM student_guardians sg JOIN guardians g ON g.id = sg.guardian_id
+                 WHERE sg.student_id = b.student_id ORDER BY g.created_at LIMIT 1), ''),
+       COALESCE(b.status, ''), COALESCE(b.attendance, ''), b.completed_at
 FROM slots s
 JOIN staff st ON st.id = s.staff_id
 LEFT JOIN bookings b ON b.slot_id = s.id AND b.active_flag = 1
@@ -54,9 +57,15 @@ func (r *bookingRepo) ListSlots(ctx context.Context, from, to *time.Time) ([]biz
 	slots := make([]biz.Slot, 0, 16)
 	for rows.Next() {
 		var s biz.Slot
+		var consumed sql.NullTime
 		if err := rows.Scan(&s.ID, &s.StaffID, &s.StaffName, &s.StartAt, &s.EndAt, &s.Status, &s.Note,
-			&s.BookingID, &s.StudentName, &s.BookingStatus); err != nil {
+			&s.BookingID, &s.StudentID, &s.StudentName, &s.Grade, &s.GuardianName, &s.BookingStatus,
+			&s.Attendance, &consumed); err != nil {
 			return nil, err
+		}
+		if consumed.Valid {
+			v := consumed.Time
+			s.ConsumedAt = &v
 		}
 		slots = append(slots, s)
 	}
@@ -171,14 +180,20 @@ func (r *bookingRepo) CancelSlot(ctx context.Context, slotID string) error {
 
 func (r *bookingRepo) getSlot(ctx context.Context, slotID string) (*biz.Slot, error) {
 	var s biz.Slot
+	var consumed sql.NullTime
 	err := r.db.WithContext(ctx).Raw(slotSelect+` WHERE s.id = ?`, slotID).Row().
 		Scan(&s.ID, &s.StaffID, &s.StaffName, &s.StartAt, &s.EndAt, &s.Status, &s.Note,
-			&s.BookingID, &s.StudentName, &s.BookingStatus)
+			&s.BookingID, &s.StudentID, &s.StudentName, &s.Grade, &s.GuardianName, &s.BookingStatus,
+			&s.Attendance, &consumed)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, biz.ErrSlotNotFound
 		}
 		return nil, err
+	}
+	if consumed.Valid {
+		v := consumed.Time
+		s.ConsumedAt = &v
 	}
 	return &s, nil
 }
@@ -228,9 +243,15 @@ ORDER BY s.start_at LIMIT 200`
 	slots := make([]biz.Slot, 0, 16)
 	for rows.Next() {
 		var s biz.Slot
+		var consumed sql.NullTime
 		if err := rows.Scan(&s.ID, &s.StaffID, &s.StaffName, &s.StartAt, &s.EndAt, &s.Status, &s.Note,
-			&s.BookingID, &s.StudentName, &s.BookingStatus); err != nil {
+			&s.BookingID, &s.StudentID, &s.StudentName, &s.Grade, &s.GuardianName, &s.BookingStatus,
+			&s.Attendance, &consumed); err != nil {
 			return nil, err
+		}
+		if consumed.Valid {
+			v := consumed.Time
+			s.ConsumedAt = &v
 		}
 		slots = append(slots, s)
 	}

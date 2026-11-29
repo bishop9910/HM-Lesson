@@ -22,6 +22,7 @@ type studentDTO struct {
 	GroupCode      string   `json:"group_code"`
 	Status         string   `json:"status"`
 	Tags           []string `json:"tags"`
+	CourseTags     []string `json:"course_tags"`
 	NextFollowUpAt *string  `json:"next_follow_up_at,omitempty"`
 	Note           string   `json:"note"`
 	CreatedAt      string   `json:"created_at"`
@@ -55,10 +56,14 @@ func toStudentDTO(s biz.Student) studentDTO {
 	d := studentDTO{
 		ID: s.ID, Name: s.Name, Grade: s.Grade, School: s.School,
 		GroupCode: s.GroupCode, Status: s.Status, Tags: s.Tags, Note: s.Note,
-		CreatedAt: s.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+		CourseTags: s.CourseTags,
+		CreatedAt:  s.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 	}
 	if d.Tags == nil {
 		d.Tags = []string{}
+	}
+	if d.CourseTags == nil {
+		d.CourseTags = []string{}
 	}
 	if s.NextFollowUpAt != nil {
 		v := s.NextFollowUpAt.UTC().Format("2006-01-02T15:04:05Z")
@@ -161,7 +166,9 @@ func (s *Server) ListStudents(ctx khttp.Context) error {
 	size, _ := strconv.Atoi(ctx.Query().Get("page_size"))
 	items, total, err := s.crm.ListStudents(ctx, biz.StudentFilter{
 		Group: ctx.Query().Get("group"), Status: ctx.Query().Get("status"),
-		Query: ctx.Query().Get("q"), Page: page, PageSize: size,
+		Groups: splitCSV(ctx.Query().Get("groups")), Grades: splitCSV(ctx.Query().Get("grades")),
+		Courses: splitCSV(ctx.Query().Get("courses")),
+		Query:   ctx.Query().Get("q"), Page: page, PageSize: size,
 	})
 	if err != nil {
 		return mapCRMBizError(ctx, err)
@@ -180,6 +187,7 @@ type createStudentRequest struct {
 	GroupCode      string   `json:"group_code"`
 	Status         string   `json:"status"`
 	Tags           []string `json:"tags"`
+	CourseTags     []string `json:"course_tags"`
 	NextFollowUpAt string   `json:"next_follow_up_at"`
 	Note           string   `json:"note"`
 }
@@ -195,7 +203,8 @@ func (s *Server) CreateStudent(ctx khttp.Context) error {
 	}
 	created, err := s.crm.CreateStudent(ctx, actor, biz.CreateStudentInput{
 		Name: req.Name, Grade: req.Grade, School: req.School, GroupCode: req.GroupCode,
-		Status: req.Status, Tags: req.Tags, NextFollowUpAt: parseTime(req.NextFollowUpAt), Note: req.Note,
+		Status: req.Status, Tags: req.Tags, CourseTags: req.CourseTags,
+		NextFollowUpAt: parseTime(req.NextFollowUpAt), Note: req.Note,
 	})
 	if err != nil {
 		return mapCRMBizError(ctx, err)
@@ -227,6 +236,7 @@ type updateStudentRequest struct {
 	GroupCode      *string   `json:"group_code"`
 	Status         *string   `json:"status"`
 	Tags           *[]string `json:"tags"`
+	CourseTags     *[]string `json:"course_tags"`
 	NextFollowUpAt *string   `json:"next_follow_up_at"`
 	Note           *string   `json:"note"`
 }
@@ -244,7 +254,7 @@ func (s *Server) UpdateStudent(ctx khttp.Context) error {
 	}
 	updated, err := s.crm.UpdateStudent(ctx, id, biz.UpdateStudentInput{
 		Name: req.Name, Grade: req.Grade, School: req.School, GroupCode: req.GroupCode,
-		Status: req.Status, Tags: req.Tags, NextFollowUpAt: parseTime(deref(req.NextFollowUpAt)),
+		Status: req.Status, Tags: req.Tags, CourseTags: req.CourseTags, NextFollowUpAt: parseTime(deref(req.NextFollowUpAt)),
 		ClearNextFollowUp: req.NextFollowUpAt != nil && strings.TrimSpace(*req.NextFollowUpAt) == "",
 		Note:              req.Note,
 	})
@@ -259,6 +269,17 @@ func deref(v *string) string {
 		return ""
 	}
 	return *v
+}
+
+// splitCSV 解析 groups=class_active,one_on_one 这类多值筛选参数。
+func splitCSV(raw string) []string {
+	out := make([]string, 0, 4)
+	for _, v := range strings.Split(raw, ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // DeleteStudent 物理删除学员档案（仅 owner）。学员有课时流水时必须带 force=1 二次确认。

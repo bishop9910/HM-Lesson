@@ -148,6 +148,19 @@ type MaterialFilter struct {
 	Query      string
 }
 
+// MaterialAudience 资料的定向可见对象；同一份资料的多条 audience 之间为 OR。
+type MaterialAudience struct {
+	Type  string `json:"audience_type"`
+	Value string `json:"audience_value"`
+}
+
+const (
+	MaterialAudienceGroup   = "group"
+	MaterialAudienceCourse  = "course"
+	MaterialAudienceGrade   = "grade"
+	MaterialAudienceStudent = "student"
+)
+
 // MaterialRepo 资料库的数据访问。
 type MaterialRepo interface {
 	// EnsureCategories 幂等补齐默认分类与矩阵，返回新建数量。
@@ -165,7 +178,10 @@ type MaterialRepo interface {
 	SetMaterialStatus(ctx context.Context, id, status string) (*Material, error)
 	DeleteMaterial(ctx context.Context, id string) error
 
-	// PortalMaterials 只返回 published 且该家长某个在读学员的分组可见的资料。
+	ListAudiences(ctx context.Context, materialID string) ([]MaterialAudience, error)
+	SetAudiences(ctx context.Context, materialID string, audiences []MaterialAudience) error
+
+	// PortalMaterials 只返回 published 且该家长某个在读学员可见的资料。
 	PortalMaterials(ctx context.Context, guardianID string) ([]Material, error)
 	// PortalMaterial 校验可见性；不可见时返回 ErrMaterialNotFound（不泄露存在性）。
 	PortalMaterial(ctx context.Context, guardianID, materialID string) (*Material, error)
@@ -259,6 +275,63 @@ func (uc *MaterialUsecase) Material(ctx context.Context, id string) (*Material, 
 		return nil, ErrInvalidMaterial
 	}
 	return uc.repo.GetMaterial(ctx, id)
+}
+
+// Audiences 资料的定向可见配置。
+func (uc *MaterialUsecase) Audiences(ctx context.Context, materialID string) ([]MaterialAudience, error) {
+	if strings.TrimSpace(materialID) == "" {
+		return nil, ErrInvalidMaterial
+	}
+	return uc.repo.ListAudiences(ctx, materialID)
+}
+
+// SetAudiences 全量替换资料的定向可见配置；空列表表示回退分类矩阵。
+func (uc *MaterialUsecase) SetAudiences(ctx context.Context, actor *Staff, materialID string, in []MaterialAudience) ([]MaterialAudience, error) {
+	if actor == nil || actor.Role != RoleOwner {
+		return nil, ErrForbidden
+	}
+	if strings.TrimSpace(materialID) == "" {
+		return nil, ErrInvalidMaterial
+	}
+	if len(in) > 50 {
+		return nil, ErrInvalidMaterial
+	}
+	seen := make(map[string]bool, len(in))
+	out := make([]MaterialAudience, 0, len(in))
+	for _, a := range in {
+		a.Type = strings.TrimSpace(a.Type)
+		a.Value = strings.TrimSpace(a.Value)
+		if a.Value == "" {
+			return nil, ErrInvalidMaterial
+		}
+		switch a.Type {
+		case MaterialAudienceGroup:
+			if _, ok := studentGroups[a.Value]; !ok {
+				return nil, ErrInvalidMaterial
+			}
+		case MaterialAudienceCourse:
+			if !IsValidCourse(a.Value) {
+				return nil, ErrInvalidMaterial
+			}
+		case MaterialAudienceGrade:
+			if !IsValidGradeCode(a.Value) {
+				return nil, ErrInvalidMaterial
+			}
+		case MaterialAudienceStudent:
+		default:
+			return nil, ErrInvalidMaterial
+		}
+		key := a.Type + ":" + a.Value
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, a)
+	}
+	if err := uc.repo.SetAudiences(ctx, materialID, out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // MaterialInput 新建/修改资料的入参。

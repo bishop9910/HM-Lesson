@@ -408,6 +408,60 @@ func (s *Server) PortalDownloadMaterial(ctx khttp.Context) error {
 	return ctx.JSON(http.StatusOK, map[string]any{"material": toMaterialDTO(material)})
 }
 
+// ListMaterialAudiences 读取资料的定向可见配置。
+func (s *Server) ListMaterialAudiences(ctx khttp.Context) error {
+	if _, err := s.requireStaff(ctx, false); err != nil {
+		return err
+	}
+	if err := s.requireMaterials(ctx); err != nil {
+		return err
+	}
+	items, err := s.materials.Audiences(ctx, ctx.Vars().Get("id"))
+	if err != nil {
+		return s.mapMaterialError(ctx, err)
+	}
+	return ctx.JSON(http.StatusOK, map[string]any{"audiences": toAudienceDTOs(items)})
+}
+
+// SetMaterialAudiences 全量替换资料的定向可见配置（owner）。
+func (s *Server) SetMaterialAudiences(ctx khttp.Context) error {
+	actor, err := s.requireStaff(ctx, true)
+	if err != nil {
+		return err
+	}
+	if err := s.requireMaterials(ctx); err != nil {
+		return err
+	}
+	var body struct {
+		Audiences []materialAudienceDTO `json:"audiences"`
+	}
+	if err := ctx.Bind(&body); err != nil {
+		return fail(ctx, http.StatusBadRequest, "BAD_REQUEST", "请求格式错误")
+	}
+	items := make([]biz.MaterialAudience, 0, len(body.Audiences))
+	for _, a := range body.Audiences {
+		items = append(items, biz.MaterialAudience{Type: a.Type, Value: a.Value})
+	}
+	saved, err := s.materials.SetAudiences(ctx, actor, ctx.Vars().Get("id"), items)
+	if err != nil {
+		return s.mapMaterialError(ctx, err)
+	}
+	return ctx.JSON(http.StatusOK, map[string]any{"audiences": toAudienceDTOs(saved)})
+}
+
+type materialAudienceDTO struct {
+	Type  string `json:"audience_type"`
+	Value string `json:"audience_value"`
+}
+
+func toAudienceDTOs(items []biz.MaterialAudience) []materialAudienceDTO {
+	out := make([]materialAudienceDTO, 0, len(items))
+	for _, a := range items {
+		out = append(out, materialAudienceDTO{Type: a.Type, Value: a.Value})
+	}
+	return out
+}
+
 func (s *Server) mapMaterialError(ctx khttp.Context, err error) error {
 	switch {
 	case errors.Is(err, biz.ErrMaterialNotFound):

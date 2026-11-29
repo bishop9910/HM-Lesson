@@ -8,6 +8,8 @@ interface Task {
   title: string;
   description: string;
   type: string;
+  course_type: string;
+  grades: string[];
   status: string;
   due_at?: string;
   assigned_count: number;
@@ -43,6 +45,23 @@ const statusLabels: Record<string, string> = {
   published: "进行中",
   closed: "已结束",
 };
+const courseLabels: Record<string, string> = {
+  class: "班课",
+  one_on_one: "一对一",
+};
+const gradeLabels: Record<string, string> = {
+  c1: "初一",
+  c2: "初二",
+  c3: "初三",
+  g1: "高一",
+  g2: "高二",
+  g3: "高三",
+  other: "其他",
+};
+const filterGrades = [
+  { value: "", label: "全部年级" },
+  ...Object.entries(gradeLabels).map(([value, label]) => ({ value, label })),
+];
 const filters = [
   { value: "", label: "全部" },
   { value: "draft", label: "草稿" },
@@ -54,6 +73,10 @@ const tasks = ref<Task[]>([]);
 const total = ref(0);
 const status = ref("");
 const q = ref("");
+const courseType = ref("");
+const grade = ref("");
+const fromDate = ref("");
+const toDate = ref("");
 const loading = ref(false);
 const error = ref("");
 const showCreate = ref(false);
@@ -69,6 +92,7 @@ const batchBusy = ref(false);
 const title = ref("");
 const description = ref("");
 const type = ref("homework");
+const createCourse = ref("class");
 const dueDate = ref(defaultDate());
 const dueTime = ref("20:00");
 
@@ -94,6 +118,10 @@ async function load(): Promise<void> {
     const query = [`page=1`];
     if (status.value) query.push(`status=${status.value}`);
     if (q.value.trim()) query.push(`q=${encodeURIComponent(q.value.trim())}`);
+    if (courseType.value) query.push(`course_type=${courseType.value}`);
+    if (grade.value) query.push(`grade=${grade.value}`);
+    if (fromDate.value) query.push(`from=${encodeURIComponent(`${fromDate.value}T00:00:00+08:00`)}`);
+    if (toDate.value) query.push(`to=${encodeURIComponent(`${toDate.value}T23:59:59+08:00`)}`);
     const res = await request<{ items: Task[]; total: number }>(`/api/v1/tasks?${query.join("&")}`, "GET");
     tasks.value = res.items;
     total.value = res.total;
@@ -185,6 +213,7 @@ async function save(publish: boolean): Promise<void> {
       title: title.value.trim(),
       description: description.value.trim(),
       type: type.value,
+      course_type: createCourse.value,
       due_at: iso,
     });
     if (publish) {
@@ -305,6 +334,25 @@ onShow(load);
       </view>
     </scroll-view>
 
+    <view class="filter-bar">
+      <view class="chip" :class="{ on: !courseType }" @tap="courseType = ''; load()">全部课程</view>
+      <view class="chip" :class="{ on: courseType === 'class' }" @tap="courseType = 'class'; load()">班课</view>
+      <view class="chip" :class="{ on: courseType === 'one_on_one' }" @tap="courseType = 'one_on_one'; load()">一对一</view>
+    </view>
+
+    <view class="filter-bar">
+      <picker :range="filterGrades" range-key="label" @change="grade = filterGrades[Number($event.detail.value)].value; load()">
+        <view class="picker small">{{ gradeLabels[grade] || "全部年级" }}</view>
+      </picker>
+      <picker mode="date" :value="fromDate" @change="fromDate = $event.detail.value; load()">
+        <view class="picker small">{{ fromDate || "开始日期" }}</view>
+      </picker>
+      <picker mode="date" :value="toDate" @change="toDate = $event.detail.value; load()">
+        <view class="picker small">{{ toDate || "结束日期" }}</view>
+      </picker>
+      <text v-if="grade || fromDate || toDate" class="link" @tap="grade = ''; fromDate = ''; toDate = ''; load()">重置</text>
+    </view>
+
     <view v-if="loading" class="hint">加载中…</view>
     <view v-else-if="error" class="hint error" @tap="load">{{ error }}，点此重试</view>
     <view v-else-if="tasks.length === 0" class="empty">
@@ -328,6 +376,8 @@ onShow(load);
         <text class="badge" :class="t.status">{{ statusLabels[t.status] }}</text>
       </view>
       <view class="meta">
+        <text>{{ courseLabels[t.course_type] || "未分类" }}</text>
+        <text v-if="t.grades?.length">{{ t.grades.map((g) => gradeLabels[g] || g).join("/") }}</text>
         <text>{{ typeLabels[t.type] || t.type }}</text>
         <text>截止 {{ fmt(t.due_at) }}</text>
       </view>
@@ -358,6 +408,11 @@ onShow(load);
         </view>
         <input v-model="title" class="field" placeholder="任务标题" maxlength="128" />
         <textarea v-model="description" class="field area" placeholder="任务说明（选填）" maxlength="2000" />
+        <view class="field-row">
+          <picker :range="['班课', '一对一']" @change="createCourse = ['class', 'one_on_one'][Number($event.detail.value)]">
+            <view class="picker">课程类型：{{ courseLabels[createCourse] }}</view>
+          </picker>
+        </view>
         <view class="field-row">
           <picker :range="Object.values(typeLabels)" @change="type = Object.keys(typeLabels)[Number($event.detail.value)]">
             <view class="picker">{{ typeLabels[type] }}</view>
@@ -414,6 +469,8 @@ onShow(load);
 .primary { background: $hm-primary-strong; color: #fff; border-radius: 10rpx; font-size: 26rpx; }
 .ghost { background: transparent; color: $hm-primary-strong; border: 1rpx solid $hm-rule; border-radius: 10rpx; font-size: 26rpx; }
 .filters { white-space: nowrap; margin-bottom: 20rpx; }
+.filter-bar { display: flex; align-items: center; gap: 12rpx; margin-bottom: 16rpx; flex-wrap: wrap; }
+.picker.small { display: inline-block; padding: 12rpx 18rpx; font-size: 23rpx; }
 .chip { display: inline-block; padding: 10rpx 24rpx; margin-right: 12rpx; border-radius: 999rpx; background: transparent; color: $hm-muted; border: 1rpx solid $hm-rule; font-size: 24rpx; }
 .chip.on { background: $hm-primary-strong; color: #fff; border-color: $hm-primary-strong; }
 .card { position: relative; background: rgba(255, 255, 255, 0.38); border: 1rpx solid $hm-rule; border-radius: 10rpx; padding: 26rpx; margin-bottom: 20rpx; }

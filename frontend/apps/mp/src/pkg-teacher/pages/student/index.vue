@@ -12,6 +12,7 @@ interface Student {
   group_code: string;
   status: string;
   tags: string[];
+  course_tags: string[];
   next_follow_up_at?: string;
   note: string;
 }
@@ -23,6 +24,55 @@ interface FollowUp {
   next_action: string;
   created_at: string;
 }
+
+interface Observation {
+  id: string;
+  observed_at: string;
+  category: string;
+  content: string;
+  visible_to_guardian: boolean;
+  created_by_name: string;
+}
+
+interface HomeworkItem {
+  assignment_id: string;
+  task_id: string;
+  title: string;
+  type: string;
+  status: string;
+  is_late: boolean;
+  due_at?: string;
+  submitted_at?: string;
+  reviewed_at?: string;
+  score?: number;
+}
+
+interface HomeworkSummary {
+  total: number;
+  submitted: number;
+  reviewed: number;
+  pending: number;
+  overdue: number;
+  recent: HomeworkItem[];
+}
+
+interface RecordingService {
+  id: string;
+  name: string;
+  start_at: string;
+  end_at: string;
+  status: string;
+  remaining_days: number;
+  note: string;
+}
+
+const gradeLabels: Record<string, string> = {
+  c1: "初一", c2: "初二", c3: "初三",
+  g1: "高一", g2: "高二", g3: "高三", other: "其他",
+};
+const courseLabels: Record<string, string> = {
+  class: "班课", one_on_one: "一对一", recording: "录播课",
+};
 
 const groupLabels: Record<string, string> = {
   class_active: "班课在读",
@@ -54,16 +104,52 @@ const follow = ref({ method: "wechat", content: "", concern: "", next_action: ""
 const code = ref("");
 const codeExpires = ref("");const editOpen = ref(false);
 const deleting = ref(false);
+const learnTab = ref<"observations" | "homework" | "recording">("observations");
+const observations = ref<Observation[]>([]);
+const homework = ref<HomeworkSummary | null>(null);
+const recordingServices = ref<RecordingService[]>([]);
+const learningLoading = ref(false);
+const obsOpen = ref(false);
+const obsForm = ref({ observed_at: "", category: "study", content: "", visible: false });
+const obsCategories = [
+  { value: "study", label: "学习状态" },
+  { value: "homework", label: "作业问题" },
+  { value: "communication", label: "沟通记录" },
+  { value: "other", label: "其他" },
+];
+const homeworkStatusLabel: Record<string, string> = {
+  pending: "待提交",
+  submitted: "待批",
+  reviewed: "已批",
+  returned: "已打回",
+};
+const obsCategoryLabel: Record<string, string> = {
+  study: "学习状态",
+  homework: "作业问题",
+  communication: "沟通记录",
+  other: "其他",
+};
 const groupOptions = [
   { value: "class_active", label: "班课在读" },
   { value: "one_on_one", label: "一对一在读" },
   { value: "intent", label: "待转化意向" },
   { value: "visitor", label: "咨询访客" },
 ];
+const gradeOptions = [
+  { value: "c1", label: "初一" }, { value: "c2", label: "初二" }, { value: "c3", label: "初三" },
+  { value: "g1", label: "高一" }, { value: "g2", label: "高二" }, { value: "g3", label: "高三" },
+  { value: "other", label: "其他" },
+];
+const courseOptions = [
+  { value: "class", label: "班课" },
+  { value: "one_on_one", label: "一对一" },
+  { value: "recording", label: "录播课" },
+];
 const editForm = ref({
   grade: "",
   school: "",
   group_code: "visitor",
+  courses: [] as string[],
   tags: "",
   next_follow_up_at: "",
   note: "",
@@ -85,6 +171,7 @@ async function load(): Promise<void> {
     );
     student.value = res.student;
     follows.value = res.follow_ups;
+    if (observations.value.length === 0) void loadLearning("observations");
   } catch (err) {
     errorText.value = err instanceof ApiError ? err.message : "加载失败";
   } finally {
@@ -99,6 +186,79 @@ onLoad((options) => {
 onShow(() => {
   void load();
 });
+
+async function loadLearning(next: "observations" | "homework" | "recording"): Promise<void> {
+  if (!studentId.value) return;
+  learnTab.value = next;
+  learningLoading.value = true;
+  try {
+    if (next === "observations") {
+      const res = await request<{ items: Observation[] }>(`/api/v1/students/${studentId.value}/observations`, "GET");
+      observations.value = res.items;
+    } else if (next === "homework") {
+      homework.value = await request<HomeworkSummary>(`/api/v1/students/${studentId.value}/homework-summary`, "GET");
+    } else {
+      const res = await request<{ items: RecordingService[] }>(`/api/v1/students/${studentId.value}/recording-services`, "GET");
+      recordingServices.value = res.items;
+    }
+  } catch (err) {
+    uni.showToast({ title: err instanceof ApiError ? err.message : "加载失败", icon: "none" });
+  } finally {
+    learningLoading.value = false;
+  }
+}
+
+function switchLearn(next: "observations" | "homework" | "recording"): void {
+  if (learnTab.value === next && learningLoading.value === false) {
+    const loaded =
+      (next === "observations" && observations.value.length > 0) ||
+      (next === "homework" && homework.value !== null) ||
+      (next === "recording" && recordingServices.value.length > 0);
+    if (loaded) return;
+  }
+  void loadLearning(next);
+}
+
+function openObservation(): void {
+  const now = new Date();
+  const pad = (n: number) => `${n}`.padStart(2, "0");
+  obsForm.value = {
+    observed_at: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`,
+    category: "study",
+    content: "",
+    visible: false,
+  };
+  obsOpen.value = true;
+}
+
+async function submitObservation(): Promise<void> {
+  if (!student.value || !obsForm.value.content.trim()) {
+    uni.showToast({ title: "请填写学情内容", icon: "none" });
+    return;
+  }
+  saving.value = true;
+  try {
+    await request(`/api/v1/students/${student.value.id}/observations`, "POST", {
+      observed_at: new Date(`${obsForm.value.observed_at}:00+08:00`).toISOString(),
+      category: obsForm.value.category,
+      content: obsForm.value.content.trim(),
+      visible_to_guardian: obsForm.value.visible,
+    });
+    obsOpen.value = false;
+    await loadLearning("observations");
+    uni.showToast({ title: "已记录", icon: "success" });
+  } catch (err) {
+    uni.showToast({ title: err instanceof ApiError ? err.message : "记录失败", icon: "none" });
+  } finally {
+    saving.value = false;
+  }
+}
+
+function fmtDay(iso?: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${`${d.getMonth() + 1}`.padStart(2, "0")}-${`${d.getDate()}`.padStart(2, "0")}`;
+}
 
 async function changeStatus(value: string): Promise<void> {
   if (!student.value || student.value.status === value) return;
@@ -120,11 +280,23 @@ function openEdit(): void {
     grade: student.value.grade,
     school: student.value.school,
     group_code: student.value.group_code,
+    courses: [...(student.value.course_tags ?? [])],
     tags: student.value.tags.join("，"),
     next_follow_up_at: student.value.next_follow_up_at?.slice(0, 10) ?? "",
     note: student.value.note,
   };
   editOpen.value = true;
+}
+
+function onGradeChange(e: { detail: { value: number } }): void {
+  editForm.value.grade = gradeOptions[e.detail.value]?.value ?? "other";
+}
+
+function toggleEditCourse(value: string): void {
+  const list = editForm.value.courses;
+  const idx = list.indexOf(value);
+  if (idx >= 0) list.splice(idx, 1);
+  else list.push(value);
 }
 
 function onGroupChange(e: { detail: { value: number } }): void {
@@ -137,8 +309,8 @@ function onDateChange(e: { detail: { value: string } }): void {
 
 async function saveProfile(): Promise<void> {
   if (!student.value) return;
-  if (!editForm.value.grade.trim()) {
-    uni.showToast({ title: "请填写年级", icon: "none" });
+  if (!editForm.value.grade) {
+    uni.showToast({ title: "请选择年级", icon: "none" });
     return;
   }
   const tags = editForm.value.tags
@@ -151,9 +323,10 @@ async function saveProfile(): Promise<void> {
   saving.value = true;
   try {
     const res = await request<{ student: Student }>(`/api/v1/students/${student.value.id}`, "PATCH", {
-      grade: editForm.value.grade.trim(),
+      grade: editForm.value.grade,
       school: editForm.value.school.trim(),
       group_code: editForm.value.group_code,
+      course_tags: editForm.value.courses,
       tags,
       next_follow_up_at: followUp,
       note: editForm.value.note.trim(),
@@ -289,8 +462,11 @@ async function deleteStudent(): Promise<void> {
           <text class="name">{{ student.name }}</text>
           <text class="badge">{{ groupLabels[student.group_code] || student.group_code }}</text>
         </view>
-        <text class="meta">{{ student.grade }} · {{ student.school || "未填学校" }}</text>
+        <text class="meta">{{ gradeLabels[student.grade] || student.grade }} · {{ student.school || "未填学校" }}</text>
         <text class="meta">状态：{{ statusLabel }}</text>
+        <view v-if="student.course_tags?.length" class="hero-tags">
+          <text v-for="c in student.course_tags" :key="c" class="hero-tag">{{ courseLabels[c] || c }}</text>
+        </view>
         <text v-if="student.note" class="note">{{ student.note }}</text>
       </view>
 
@@ -339,6 +515,69 @@ async function deleteStudent(): Promise<void> {
         </view>
       </view>
 
+      <view class="section">
+        <view class="section-head">
+          <text class="section-title">学习档案</text>
+          <text v-if="learnTab === 'observations' && session.isOwner" class="link" @click="openObservation">+ 新增学情</text>
+        </view>
+        <view class="tabs">
+          <text class="tab" :class="{ on: learnTab === 'observations' }" @click="switchLearn('observations')">学情</text>
+          <text class="tab" :class="{ on: learnTab === 'homework' }" @click="switchLearn('homework')">作业汇总</text>
+          <text class="tab" :class="{ on: learnTab === 'recording' }" @click="switchLearn('recording')">录播服务</text>
+        </view>
+
+        <view v-if="learningLoading" class="hint">加载中…</view>
+
+        <template v-else-if="learnTab === 'observations'">
+          <view v-if="!observations.length" class="hint">还没有学情记录。</view>
+          <view v-for="item in observations" :key="item.id" class="obs">
+            <view class="follow-top">
+              <text class="method">{{ obsCategoryLabel[item.category] || item.category }}</text>
+              <text class="time">{{ fmtDay(item.observed_at) }}</text>
+            </view>
+            <text class="content">{{ item.content }}</text>
+            <text class="meta">{{ item.created_by_name }} · {{ item.visible_to_guardian ? "家长可见" : "仅老师可见" }}</text>
+          </view>
+        </template>
+
+        <template v-else-if="learnTab === 'homework'">
+          <view v-if="!homework" class="hint">暂无作业数据。</view>
+          <template v-else>
+            <view class="stat-row">
+              <view class="stat"><text class="stat-num">{{ homework.total }}</text><text class="stat-label">应交</text></view>
+              <view class="stat"><text class="stat-num">{{ homework.submitted }}</text><text class="stat-label">已交</text></view>
+              <view class="stat"><text class="stat-num">{{ homework.reviewed }}</text><text class="stat-label">已批</text></view>
+              <view class="stat"><text class="stat-num" :class="{ warn: homework.overdue > 0 }">{{ homework.overdue }}</text><text class="stat-label">逾期</text></view>
+            </view>
+            <view v-if="!homework.recent.length" class="hint">没有最近作业。</view>
+            <view v-for="it in homework.recent" :key="it.assignment_id" class="hw">
+              <view class="follow-top">
+                <text class="hw-title">{{ it.title }}</text>
+                <text class="hw-status" :class="{ late: it.is_late }">{{ homeworkStatusLabel[it.status] || it.status }}</text>
+              </view>
+              <text class="meta">
+                {{ it.due_at ? `截止 ${fmtDay(it.due_at)}` : "" }}
+                {{ it.is_late ? " · 逾期提交" : "" }}
+                {{ it.score !== undefined ? ` · ${it.score} 分` : "" }}
+              </text>
+            </view>
+          </template>
+        </template>
+
+        <template v-else>
+          <view v-if="!recordingServices.length" class="hint">还没有录播服务期，可在课时台账登记。</view>
+          <view v-for="item in recordingServices" :key="item.id" class="hw">
+            <view class="follow-top">
+              <text class="hw-title">{{ item.name }}</text>
+              <text class="hw-status" :class="{ late: item.status === 'active' && item.remaining_days <= 7 }">
+                {{ item.status === "ended" ? "已结束" : `剩余 ${item.remaining_days} 天` }}
+              </text>
+            </view>
+            <text class="meta">{{ fmtDay(item.start_at) }} 至 {{ fmtDay(item.end_at) }}</text>
+          </view>
+        </template>
+      </view>
+
       <view v-if="session.isOwner" class="section">
         <view class="section-head">
           <text class="section-title">家长绑定码</text>
@@ -380,7 +619,12 @@ async function deleteStudent(): Promise<void> {
     <view v-if="editOpen" class="mask" @click.self="editOpen = false">
       <view class="sheet" @click.stop>
         <text class="sheet-title">编辑档案</text>
-        <input v-model="editForm.grade" class="field" placeholder="年级（必填）" />
+        <picker :range="gradeOptions" range-key="label" @change="onGradeChange">
+          <view class="field-row">
+            <text class="field-label">年级</text>
+            <text class="picker">{{ gradeLabels[editForm.grade] || editForm.grade || "请选择" }}</text>
+          </view>
+        </picker>
         <input v-model="editForm.school" class="field" placeholder="学校" />
         <picker :range="groupOptions" range-key="label" @change="onGroupChange">
           <view class="field-row">
@@ -390,6 +634,20 @@ async function deleteStudent(): Promise<void> {
             </text>
           </view>
         </picker>
+        <view class="field-row">
+          <text class="field-label">课程标签</text>
+        </view>
+        <view class="course-row">
+          <view
+            v-for="c in courseOptions"
+            :key="c.value"
+            class="course-chip"
+            :class="{ on: editForm.courses.includes(c.value) }"
+            @click="toggleEditCourse(c.value)"
+          >
+            {{ c.label }}
+          </view>
+        </view>
         <input v-model="editForm.tags" class="field" placeholder="标签，用逗号分隔（最多 8 个）" />
         <picker mode="date" :value="editForm.next_follow_up_at" @change="onDateChange">
           <view class="field-row">
@@ -400,6 +658,25 @@ async function deleteStudent(): Promise<void> {
         <textarea v-model="editForm.note" class="textarea" placeholder="备注" />
         <button class="primary" :loading="saving" @click="saveProfile">保存</button>
         <button class="ghost" @click="editOpen = false">取消</button>
+      </view>
+    </view>
+    <view v-if="obsOpen" class="mask" @click.self="obsOpen = false">
+      <view class="sheet" @click.stop>
+        <text class="sheet-title">新增学情</text>
+        <picker :range="obsCategories" range-key="label" @change="obsForm.category = obsCategories[Number($event.detail.value)]?.value || 'study'">
+          <view class="field-row">
+            <text class="field-label">类型</text>
+            <text class="picker">{{ obsCategoryLabel[obsForm.category] }}</text>
+          </view>
+        </picker>
+        <input v-model="obsForm.observed_at" class="field" placeholder="时间，如 2026-11-29T19:30" />
+        <textarea v-model="obsForm.content" class="textarea" placeholder="本次观察到的情况 / 问题 / 评价" />
+        <view class="switch-row" @click="obsForm.visible = !obsForm.visible">
+          <text class="field-label">家长可见</text>
+          <text class="switch" :class="{ on: obsForm.visible }">{{ obsForm.visible ? "是" : "否" }}</text>
+        </view>
+        <button class="primary" :loading="saving" @click="submitObservation">保存</button>
+        <button class="ghost" @click="obsOpen = false">取消</button>
       </view>
     </view>
   </view>
@@ -676,6 +953,26 @@ async function deleteStudent(): Promise<void> {
   color: $hm-primary-strong;
 }
 
+.course-row {
+  display: flex;
+  gap: 14rpx;
+  margin-top: 10rpx;
+}
+
+.course-chip {
+  padding: 12rpx 24rpx;
+  border-radius: 999rpx;
+  border: 1rpx solid $hm-rule;
+  font-size: 24rpx;
+  color: rgba(34, 48, 42, 0.7);
+}
+
+.course-chip.on {
+  border-color: $hm-primary-strong;
+  background: $hm-primary-strong;
+  color: #f7f3e8;
+}
+
 .primary {
   height: 88rpx;
   margin-top: 24rpx;
@@ -701,4 +998,23 @@ async function deleteStudent(): Promise<void> {
   background: transparent;
   color: #b91c1c;
 }
+
+.hero-tags { display: flex; gap: 10rpx; margin-top: 10rpx; }
+.hero-tag { padding: 4rpx 14rpx; border-radius: 999rpx; font-size: 21rpx; background: rgba(255, 255, 255, 0.16); color: #ccfbf1; }
+.tabs { display: flex; gap: 8rpx; margin: 8rpx 0 18rpx; border-bottom: 1rpx solid $hm-rule; }
+.tab { padding: 12rpx 24rpx; font-size: 25rpx; color: $hm-muted; border-bottom: 3rpx solid transparent; }
+.tab.on { color: $hm-primary-strong; border-bottom-color: $hm-primary; font-weight: 600; }
+.obs { padding: 20rpx 0; border-bottom: 1rpx solid $hm-rule; }
+.stat-row { display: flex; gap: 12rpx; margin-bottom: 16rpx; }
+.stat { flex: 1; text-align: center; padding: 18rpx 0; border-radius: 14rpx; background: $hm-paper-deep; }
+.stat-num { display: block; font-size: 34rpx; font-weight: 600; color: $hm-ink; }
+.stat-num.warn { color: #b91c1c; }
+.stat-label { font-size: 21rpx; color: $hm-muted; }
+.hw { padding: 18rpx 0; border-bottom: 1rpx solid $hm-rule; }
+.hw-title { font-size: 27rpx; color: $hm-ink; flex: 1; }
+.hw-status { font-size: 22rpx; color: $hm-primary; }
+.hw-status.late { color: #b91c1c; }
+.switch-row { display: flex; justify-content: space-between; align-items: center; padding: 20rpx 4rpx; }
+.switch { font-size: 25rpx; color: $hm-muted; }
+.switch.on { color: $hm-primary-strong; font-weight: 600; }
 </style>

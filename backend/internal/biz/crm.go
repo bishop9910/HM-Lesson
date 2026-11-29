@@ -41,6 +41,7 @@ type Student struct {
 	GroupCode      string
 	Status         string
 	Tags           []string
+	CourseTags     []string
 	NextFollowUpAt *time.Time
 	Note           string
 	CreatedBy      string
@@ -143,6 +144,9 @@ type PortalStudent struct {
 
 type StudentFilter struct {
 	Group    string
+	Groups   []string
+	Grades   []string
+	Courses  []string
 	Status   string
 	Query    string
 	Page     int
@@ -156,6 +160,7 @@ type UpdateStudentInput struct {
 	GroupCode         *string
 	Status            *string
 	Tags              *[]string
+	CourseTags        *[]string
 	NextFollowUpAt    *time.Time
 	ClearNextFollowUp bool
 	Note              *string
@@ -168,6 +173,7 @@ type CreateStudentInput struct {
 	GroupCode      string
 	Status         string
 	Tags           []string
+	CourseTags     []string
 	NextFollowUpAt *time.Time
 	Note           string
 }
@@ -256,6 +262,21 @@ func (uc *CRMUsecase) ListStudents(ctx context.Context, f StudentFilter) ([]Stud
 	if f.Group != "" && !studentGroups[f.Group] {
 		return nil, 0, ErrInvalidStudent
 	}
+	for _, g := range f.Groups {
+		if !studentGroups[g] {
+			return nil, 0, ErrInvalidStudent
+		}
+	}
+	for _, g := range f.Grades {
+		if !validGrades[g] {
+			return nil, 0, ErrInvalidStudent
+		}
+	}
+	for _, c := range f.Courses {
+		if !validCourses[c] {
+			return nil, 0, ErrInvalidStudent
+		}
+	}
 	if f.Status != "" && !studentStates[f.Status] {
 		return nil, 0, ErrInvalidStudent
 	}
@@ -268,9 +289,9 @@ func (uc *CRMUsecase) GetStudent(ctx context.Context, id string) (*Student, erro
 
 func (uc *CRMUsecase) CreateStudent(ctx context.Context, actor *Staff, in CreateStudentInput) (*Student, error) {
 	in.Name = strings.TrimSpace(in.Name)
-	in.Grade = strings.TrimSpace(in.Grade)
+	in.Grade = NormalizeGrade(in.Grade)
 	in.School = strings.TrimSpace(in.School)
-	if in.Name == "" || len([]rune(in.Name)) > 64 || in.Grade == "" {
+	if in.Name == "" || len([]rune(in.Name)) > 64 || !validGrades[in.Grade] {
 		return nil, ErrInvalidStudent
 	}
 	if in.GroupCode == "" {
@@ -285,10 +306,14 @@ func (uc *CRMUsecase) CreateStudent(ctx context.Context, actor *Staff, in Create
 	if len(in.Tags) > 8 {
 		return nil, ErrInvalidStudent
 	}
+	courses, err := normalizeCourses(in.CourseTags, in.GroupCode)
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now().UTC()
 	return uc.repo.CreateStudent(ctx, &Student{
 		ID: NewID(), Name: in.Name, Grade: in.Grade, School: in.School,
-		GroupCode: in.GroupCode, Status: in.Status, Tags: in.Tags,
+		GroupCode: in.GroupCode, Status: in.Status, Tags: in.Tags, CourseTags: courses,
 		NextFollowUpAt: in.NextFollowUpAt, Note: strings.TrimSpace(in.Note),
 		CreatedBy: actor.ID, CreatedAt: now, UpdatedAt: now,
 	})
@@ -302,6 +327,13 @@ func (uc *CRMUsecase) UpdateStudent(ctx context.Context, id string, in UpdateStu
 		}
 		in.Name = &v
 	}
+	if in.Grade != nil {
+		v := NormalizeGrade(*in.Grade)
+		if !validGrades[v] {
+			return nil, ErrInvalidStudent
+		}
+		in.Grade = &v
+	}
 	if in.GroupCode != nil && !studentGroups[*in.GroupCode] {
 		return nil, ErrInvalidStudent
 	}
@@ -311,7 +343,47 @@ func (uc *CRMUsecase) UpdateStudent(ctx context.Context, id string, in UpdateStu
 	if in.Tags != nil && len(*in.Tags) > 8 {
 		return nil, ErrInvalidStudent
 	}
+	if in.CourseTags != nil {
+		courses, err := normalizeCourses(*in.CourseTags, derefString(in.GroupCode))
+		if err != nil {
+			return nil, err
+		}
+		in.CourseTags = &courses
+	}
 	return uc.repo.UpdateStudent(ctx, id, in)
+}
+
+// normalizeCourses 去重、校验课程标签；未显式传时按主分组补一个（recording 不会自动补）。
+func normalizeCourses(in []string, groupCode string) ([]string, error) {
+	seen := make(map[string]bool, len(in))
+	out := make([]string, 0, len(in))
+	for _, c := range in {
+		c = strings.TrimSpace(c)
+		if c == "" || seen[c] {
+			continue
+		}
+		if !validCourses[c] {
+			return nil, ErrInvalidStudent
+		}
+		seen[c] = true
+		out = append(out, c)
+	}
+	if len(out) == 0 {
+		switch groupCode {
+		case "class_active":
+			out = append(out, CourseClass)
+		case "one_on_one":
+			out = append(out, CourseOneOnOne)
+		}
+	}
+	return out, nil
+}
+
+func derefString(v *string) string {
+	if v == nil {
+		return ""
+	}
+	return *v
 }
 
 // DeleteStudent 物理删除学员档案（仅 owner）。

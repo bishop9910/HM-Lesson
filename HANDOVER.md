@@ -1,12 +1,12 @@
 # HANDOVER · 给下一个接手 HM-Lesson 的 Agent
 
 > 先读 [`AGENTS.md`](AGENTS.md)、[`TODO.md`](TODO.md)，再读本文件。
-> 当前版本 **v1.3.6**（第一版第 36 次发布）；代码基线 `main` @ `e5ba70e`，M6/M7/M8/M9 已推送并在测试环境跑通，本轮后续修补（资料发布校验、按钮/输入框样式）尚未提交。
-> 最后更新：2026-11-25 22:50
+> 当前版本 **v1.3.9**（第一版第 39 次发布）；代码基线 `main` @ `e5ba70e`，M6/M7/M8/M9 已推送并在测试环境跑通；M10 主链路已提交（2026-11-29）。
+> 最后更新：2026-11-29（v1.3.9：M10 主链路已实现，待迁移验证）
 
 ---
 
-## 0. 本轮交接（v1.3.6）——先看这一节
+## 0. 本轮交接（v1.3.9）——先看这一节
 
 ### 0.1 这一轮做完了什么
 
@@ -43,6 +43,29 @@
 - **小程序 `scroll-view` 横向滚动**要给直接子节点绑确定宽度（控制台结果表就是这样修的）。
 - **原生 `<input>` 只给 padding 会裁字**：必须 `height: 88rpx; line-height: 88rpx; padding: 0 22rpx; box-sizing: border-box`；**flex 里放原生 `<button>` 会被压变形**，工具条统一用 `<view class="btn">` 磁贴（`flex:1; height:80rpx; line-height:80rpx; text-align:center; white-space:nowrap`）。
 
+### 0.4 甲方新需求（2026-11-29，M10 主链路已实现）
+
+> 甲方本轮 8 条反馈已拆成 [`docs/requirements-2026-11-29-client-feedback.md`](docs/requirements-2026-11-29-client-feedback.md)，Q29–Q38 已全部确认 A（2026-11-29），落地规格见 [`docs/m10-implementation.md`](docs/m10-implementation.md)。
+> 当前进度：后端 + 小程序页面已实现；`go build`/`go vet`/`go test ./internal/biz/...` 与 `vue-tsc --noEmit` 通过；**迁移 000013–000015 尚未在 MySQL 5.7 空库 up/down 验证**；录播通知、门户待反馈计数未做。
+> 录播课原本在「明确不做」里，立项属于范围变更，已写 ADR-033～036（AGENTS.md §11）。
+
+| # | 甲方要求 | 现状缺口（代码位置） | 建议批次 |
+| --- | --- | --- | --- |
+| R1 | 任务「全部」加时间范围 + 年级 + 课程类型筛选 | `tasks` 无 course_type/grade；`ListTasks` 只有 status/q/page（`service/task.go:112-125`）；前端只拼三个参数（`pages/tasks/index.vue:90-99`） | M10-B |
+| R2 | 可预约时段改一周课表，显示预约学员与状态 | 后端 `GET /slots` 已支持 from/to，`slotDTO` 已有 `student_name/booking_status`（`service/booking.go:15-26,97-123`）；前端仍是平铺列表（`pages/slots/index.vue:55-66`） | M10-B |
+| R3 | 课时台账加「录播课服务」：剩余时长、起止 | `lesson_accounts` 只有课时（`service/lesson.go:14-24`）；页面只有小时（`pages/lessons/index.vue:6-16`） | M10-A |
+| R4 | 档案加录播课；改多标签组合筛选（课程类型 + 年级） | `students.group_code` 单选 4 值（`migrations/000001_init.up.sql:42`）；`tags` JSON 未用于筛选；`ListStudents` 只支持 group/status/q（`service/crm.go:153-164`）；前端只有分组胶囊（`pages/students/index.vue:19-31,280-284`） | M10-A |
+| R5 | 任务按年级/课程类型分类 | 同 R1；`type` 是作业形态，不是课程类型 | M10-B |
+| R6 | 学生档案加「学情问题」「作业汇总」 | 只有 `follow_ups` CRM 跟进；作业数据分散在 tasks/assignments/submissions，无聚合页 | M10-C |
+| R7 | 新增录播体系：学生自主上传练习/笔记，老师反馈 | 家长端只有任务提交（`pages/portal/tasks`），没有非任务上传；资料库只能下载（`pages/portal/materials.vue`） | M10-C |
+| R8 | 资料可见性从单一分组改为标签化 | `material_visibility` 是「6 分类 × 4 分组」矩阵（`migrations/000011_materials.up.sql:24-27`）；门户按 `students.group_code` 命中（`data/material.go:390-391`、`data/crm.go:748-757`） | M10-A/C |
+
+**已实现**：`000013`–`000015`；学员标签/年级筛选、录播服务期、资料 audience；任务 course_type/年级筛选、周课表与时段抽屉；录播自主提交/教师反馈、学情时间线、作业汇总。
+
+**关键口径冲突（已定，不要再做错）**：录播不建任务（Q33），只做服务期 + 自主提交/反馈，独立计数，不写 task_assignments / lesson_ledger。
+
+**建议后续顺序**：空库验证迁移 → 真机走查 → 录播通知（合并 P1 AF-07 的教师维度）→ 门户待反馈计数。
+
 ---
 
 ## 1. 三十秒了解项目
@@ -54,7 +77,7 @@ HM-Lesson（鹤鸣作业本）是给独立学科老师用的**工具类微信小
 - 一个 uni-app 小程序：家长端在主包，教师模式在 `pkg-teacher` 分包；
 - 后端：Go Kratos v3 单服务 `hm-api`（实际部署名 `hm-lesson`），HTTP/JSON；
 - 生产：微信云托管（上海），MySQL 5.7.18，COS；
-- 不做：即时通讯/聊天、支付、录播、短信。
+- 不做：即时通讯/聊天、支付、短信；**录播课体系 2026-11-29 已确认立项（Q29 / ADR-033），只做服务期 + 练习反馈，不接支付、不做视频托管/播放**。
 
 当前状态：**M1–M9 全部落盘（v1.3.6）**。M1/M2/M3/M4/M5 已上线并验证；M6/M7/M8/M9 待部署与真机验证；订阅消息待两个模板审核。
 
@@ -468,7 +491,7 @@ HM_WX_SUBSCRIBE_TEMPLATES={"task_published":{"id":"","fields":{"thing1":"title",
 
 ## 7.7 已完成：M7 班课 + M6 通知回执/导出 + M9 看板 + M8 门户五卡（2026-11-25）
 
-**迁移**：`backend/migrations/000012_notices_delivery.up.sql` / `.down.sql`。这五张表（`classes`/`class_members`/`class_sessions`/`notices`/`notice_receipts`）**由 `000002_teaching` 早已建好**，`000012` 只做增量 `ALTER`：`notices.audience_type`、`notices.file_ids`、`notice_receipts.renotified_at` 与 `idx_notice_receipts_pending`。`internal/data/migrate_test.go` 期望 12 个迁移。
+**迁移**：`backend/migrations/000012_notices_delivery.up.sql` / `.down.sql`。这五张表（`classes`/`class_members`/`class_sessions`/`notices`/`notice_receipts`）**由 `000002_teaching` 早已建好**，`000012` 只做增量 `ALTER`：`notices.audience_type`、`notices.file_ids`、`notice_receipts.renotified_at` 与 `idx_notice_receipts_pending`。`internal/data/migrate_test.go` 现期望 15 个迁移（含 M10 的 `000013`–`000015`）。
 
 **代码接入点**
 
@@ -522,3 +545,4 @@ node -e "fetch('https://.../healthz').then(r=>r.text()).then(console.log)"
 - [ ] `/healthz`、`/readyz`、owner 登录、家长登录通过
 - [ ] 确认没有把 `HM_*` 密钥写进仓库
 - [ ] 读 `TODO.md` 的 P0：先做**上线安全收尾**（关公网、删 bootstrap 密码、换 DB 账号）与真机验收；订阅消息只差模板 ID 与真机
+- [ ] 读 `TODO.md` P0.5 与 `docs/m10-implementation.md`：M10 代码已在，接手先跑迁移空库 up/down 与 `go build/vet/test`、`pnpm exec vue-tsc --noEmit`，再按 TODO 遗留项继续

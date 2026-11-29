@@ -61,6 +61,10 @@ const groupLabels: Record<string, string> = {
   intent: "待转化意向",
   visitor: "咨询访客",
 };
+const gradeLabels: Record<string, string> = {
+  c1: "初一", c2: "初二", c3: "初三",
+  g1: "高一", g2: "高二", g3: "高三", other: "其他",
+};
 const phone = computed(() => home.value?.guardian.phone ?? "");
 
 async function load(): Promise<void> {
@@ -223,6 +227,10 @@ function goMaterials(): void {
   uni.navigateTo({ url: "/pages/portal/materials" });
 }
 
+function goRecording(): void {
+  uni.navigateTo({ url: "/pages/portal/recording" });
+}
+
 function goPassword(): void {
   uni.navigateTo({ url: "/pages/portal/password" });
 }
@@ -303,7 +311,7 @@ function goNotices(): void {
           <text class="name">{{ student.name }}</text>
           <text class="badge">{{ groupLabels[student.group_code] || student.group_code }}</text>
         </view>
-        <text class="meta">{{ student.grade }} · {{ student.school || "未填学校" }}</text>
+        <text class="meta">{{ gradeLabels[student.grade] || student.grade }} · {{ student.school || "未填学校" }}</text>
       </view>
 
       <view class="quick">
@@ -312,6 +320,7 @@ function goNotices(): void {
       </view>
       <view class="quick">
         <button class="ghost" @click="goMaterials">学习资料</button>
+        <button class="ghost" @click="goRecording">录播提交</button>
         <button class="ghost" @click="goNotices">消息中心</button>
         <button class="ghost" @click="goArchive">作业档案</button>
       </view>

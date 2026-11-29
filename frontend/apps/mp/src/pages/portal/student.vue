@@ -37,6 +37,10 @@ const id = ref("");
 const detail = ref<Detail | null>(null);
 const loading = ref(false);
 const errorText = ref("");
+const gradeLabels: Record<string, string> = {
+  c1: "初一", c2: "初二", c3: "初三",
+  g1: "高一", g2: "高二", g3: "高三", other: "其他",
+};
 
 const statusLabels: Record<string, string> = {
   pending: "待提交",
@@ -90,7 +94,7 @@ function goBack(): void {
     <template v-if="detail">
       <view class="hero">
         <text class="name">{{ detail.student.name }}</text>
-        <text class="meta">{{ detail.student.grade }} · {{ detail.student.school || "未填学校" }}</text>
+        <text class="meta">{{ gradeLabels[detail.student.grade] || detail.student.grade }} · {{ detail.student.school || "未填学校" }}</text>
         <view class="balance">
           <text class="balance-value">{{ detail.balance_hours }}</text>
           <text class="balance-label">剩余课时</text>

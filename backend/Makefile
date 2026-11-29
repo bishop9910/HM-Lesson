@@ -1,5 +1,5 @@
 APP=hm
-VERSION?=1.3.6
+VERSION?=1.3.9
 
 .PHONY: build run dev test fmt fmt-check api migrate migrate-up migrate-down
 

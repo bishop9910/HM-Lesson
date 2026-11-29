@@ -5,6 +5,8 @@
 > 迁移方式：按版本执行 `backend/migrations/*.sql`（成对 up/down），启动时 `data.Migrate` 加锁执行（ADR-003）
 > 原则：**约束优先于代码**——能在数据库层表达的（唯一、外键、检查、唯一索引）就不要只写在 Service 里。
 
+> 📌 **2026-11-29 变更已确认（Q29–Q38 全 A，实施中）**：新增 `student_tags`、`recording_services`、`material_audiences`（`000013`）、`tasks.course_type` + `task_grades`（`000014`）、`recording_submissions` + `student_observations`（`000015`），并把 `students.grade` 收敛为 `c1/c2/c3/g1/g2/g3/other`。字段与 DDL 以 [`m10-implementation.md`](m10-implementation.md) §2 与 `backend/migrations/000013~000015` 为准；本文 §2–§12 的旧表定义未变，新表尚未并入正文。
+
 > ⚠️ **方言说明（2026-11-22 已确认 MySQL 5.7.18）**
 > 目标库为 **MySQL 5.7.18**（本地容器 / 生产云托管）。本文档 §2–§12 的字段表沿用 PostgreSQL 类型描述**逻辑模型**（表、字段、语义、状态机不变）；**实际建表语句以 [`backend/migrations/000001_init.up.sql`](../backend/migrations/000001_init.up.sql)、[`000002_teaching.up.sql`](../backend/migrations/000002_teaching.up.sql) 为准**，已按 MySQL 方言编写，down 脚本随版本成对提供。两种方言的映射见 §1.1；新增脚本一律用 MySQL 语法，不要再照抄 PG 类型。
 
@@ -601,6 +603,87 @@ erDiagram
 #### `settings`
 
 `key varchar(64) PK`、`value jsonb NOT NULL`、`updated_by uuid`、`updated_at`。存放阈值、提醒时间、默认课时等（见种子）。
+
+### 3.9 M10 标签 / 录播 / 学情（2026-11-29，Q29–Q38 已确认）
+
+> 迁移 `000013`（student_tags / recording_services / material_audiences + students.grade 归一）、`000014`（tasks.course_type / task_grades）、`000015`（recording_submissions / student_observations）。DDL 以 `docs/m10-implementation.md` 为准，本节只记语义与约束。
+
+#### `student_tags`
+
+| 列 | 类型 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| id | char(36) | PK | UUIDv7 |
+| student_id | char(36) | NOT NULL FK students CASCADE | |
+| dimension | varchar(16) | NOT NULL | `course/grade/status/custom` |
+| value | varchar(32) | NOT NULL | course：`class/one_on_one/recording`；grade：`c1/c2/c3/g1/g2/g3/other` |
+| created_at | datetime(3) | NOT NULL | |
+
+唯一键 `uq_student_tags_student_dim_value (student_id, dimension, value)`；索引 `idx_student_tags_dim_value (dimension, value)`。`group_code` 仍是主分组，标签用于组合筛选：同维度 OR、跨维度 AND。
+
+#### `recording_services`
+
+| 列 | 类型 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| id | char(36) | PK | |
+| student_id | char(36) | NOT NULL FK students | |
+| name | varchar(64) | NOT NULL | 服务名称 |
+| start_at / end_at | datetime(3) | NOT NULL | UTC；end > start（Go 校验） |
+| note | varchar(500) | NOT NULL DEFAULT '' | |
+| created_by | char(36) | NOT NULL | staff |
+| created_at / updated_at | datetime(3) | NOT NULL | |
+
+索引 `idx_recording_services_student_end (student_id, end_at)`。剩余天数与 upcoming/active/ended 由服务端按 UTC 计算；不写 lesson_accounts / lesson_ledger。
+
+#### `material_audiences`
+
+| 列 | 类型 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| id | char(36) | PK | |
+| material_id | char(36) | NOT NULL FK materials CASCADE | |
+| audience_type | varchar(16) | NOT NULL | `group/course/grade/student` |
+| audience_value | varchar(64) | NOT NULL | 对应枚举或学员 id |
+| created_at | datetime(3) | NOT NULL | |
+
+唯一键 `uq_material_audiences (material_id, audience_type, audience_value)`；索引 `(audience_type, audience_value)`。有 audience 行时按其 OR 命中；无行时回退 `material_visibility` 六分类 × 分组矩阵。
+
+#### `tasks.course_type` / `task_grades`
+
+- `tasks.course_type varchar(16) NULL`（`class/one_on_one`，录播不建任务），索引 `idx_tasks_course_type`。
+- `task_grades(id, task_id FK tasks, grade, created_at, UNIQUE(task_id, grade), idx(grade))`；发布时按学员当前年级写入。
+
+#### `recording_submissions`
+
+| 列 | 类型 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| id | char(36) | PK | |
+| student_id | char(36) | NOT NULL FK students | |
+| guardian_id | char(36) | NOT NULL | 提交家长 |
+| title | varchar(64) | NOT NULL | |
+| note | varchar(1000) | NOT NULL DEFAULT '' | |
+| file_ids | json | NOT NULL | 写 `string(json)`；空数组 `[]` |
+| status | varchar(16) | NOT NULL DEFAULT 'pending' | `pending/reviewed/returned` |
+| feedback | varchar(1000) | NOT NULL DEFAULT '' | |
+| score | int | NULL | 0–100 |
+| reviewed_by | char(36) | NULL | staff |
+| reviewed_at | datetime(3) | NULL | |
+| created_at / updated_at | datetime(3) | NOT NULL | |
+
+索引 `(student_id, created_at)`、`(status, created_at)`。属于独立计数，不进 task_assignments / 任务统计。
+
+#### `student_observations`
+
+| 列 | 类型 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| id | char(36) | PK | |
+| student_id | char(36) | NOT NULL FK students CASCADE | |
+| observed_at | datetime(3) | NOT NULL | |
+| category | varchar(16) | NOT NULL | `study/homework/communication/other` |
+| content | varchar(2000) | NOT NULL | |
+| visible_to_guardian | tinyint(1) | NOT NULL DEFAULT 0 | 默认仅老师 |
+| created_by | char(36) | NOT NULL | staff |
+| created_at / updated_at | datetime(3) | NOT NULL | |
+
+索引 `idx_student_observations_student_time (student_id, observed_at)`。作业汇总实时聚合，不建表。
 
 ## 4. 状态机
 

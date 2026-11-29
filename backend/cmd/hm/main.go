@@ -76,6 +76,16 @@ func main() {
 	router.GET("/api/v1/students/{id}/follow-ups", authSrv.ListFollowUps)
 	router.POST("/api/v1/students/{id}/follow-ups", authSrv.CreateFollowUp)
 	router.POST("/api/v1/students/{id}/binding-codes", authSrv.CreateBindingCode)
+	// M10-A：录播服务期与学情时间线（学员维度）。
+	router.GET("/api/v1/students/{id}/recording-services", authSrv.ListRecordingServices)
+	router.POST("/api/v1/students/{id}/recording-services", authSrv.CreateRecordingService)
+	router.PATCH("/api/v1/students/{id}/recording-services/{sid}", authSrv.UpdateRecordingService)
+	router.DELETE("/api/v1/students/{id}/recording-services/{sid}", authSrv.DeleteRecordingService)
+	router.GET("/api/v1/students/{id}/observations", authSrv.ListObservations)
+	router.POST("/api/v1/students/{id}/observations", authSrv.CreateObservation)
+	router.PATCH("/api/v1/students/{id}/observations/{oid}", authSrv.UpdateObservation)
+	router.DELETE("/api/v1/students/{id}/observations/{oid}", authSrv.DeleteObservation)
+	router.GET("/api/v1/students/{id}/homework-summary", authSrv.HomeworkSummary)
 	router.GET("/api/v1/guardians/pending", authSrv.PendingGuardians)
 	router.GET("/api/v1/guardians", authSrv.ListGuardians)
 	router.POST("/api/v1/guardians/{id}/approve", authSrv.ApproveGuardian)
@@ -112,10 +122,18 @@ func main() {
 	router.PATCH("/api/v1/task-templates/{id}", authSrv.UpdateTemplate)
 	router.DELETE("/api/v1/task-templates/{id}", authSrv.DeleteTemplate)
 	router.POST("/api/v1/assignments/{id}/review", authSrv.ReviewAssignment)
+	// M10-C：教师端录播提交反馈队列。
+	router.GET("/api/v1/recording-services", authSrv.ListAllRecordingServices)
+	router.GET("/api/v1/recording-submissions", authSrv.ListRecordingSubmissions)
+	router.PATCH("/api/v1/recording-submissions/{id}/review", authSrv.ReviewRecordingSubmission)
 	router.GET("/api/v1/portal/tasks", authSrv.PortalTasks)
 	router.GET("/api/v1/portal/tasks/{id}", authSrv.PortalTask)
 	router.POST("/api/v1/portal/tasks/{id}/submit", authSrv.PortalSubmit)
 	router.GET("/api/v1/portal/archive", authSrv.PortalArchive)
+	// M10-A/C：家长查看录播服务期、提交练习/笔记并看反馈。
+	router.GET("/api/v1/portal/recording-services", authSrv.PortalRecordingServices)
+	router.GET("/api/v1/portal/recording-submissions", authSrv.PortalRecordingSubmissions)
+	router.POST("/api/v1/portal/recording-submissions", authSrv.PortalCreateRecordingSubmission)
 
 	// M3 增强：微信订阅消息（一次性订阅授权 + 进程内投递）。
 	router.GET("/api/v1/portal/subscriptions", authSrv.PortalSubscriptions)
@@ -160,6 +178,8 @@ func main() {
 	router.POST("/api/v1/materials/{id}/publish", authSrv.PublishMaterial)
 	router.POST("/api/v1/materials/{id}/archive", authSrv.ArchiveMaterial)
 	router.DELETE("/api/v1/materials/{id}", authSrv.DeleteMaterial)
+	router.GET("/api/v1/materials/{id}/audiences", authSrv.ListMaterialAudiences)
+	router.PUT("/api/v1/materials/{id}/audiences", authSrv.SetMaterialAudiences)
 	router.GET("/api/v1/material-downloads", authSrv.ListMaterialDownloads)
 
 	// M5 家长端资料。
@@ -223,7 +243,7 @@ func main() {
 func buildServices(cfg conf.Config, logger *slog.Logger) (*service.Server, *biz.SubscriptionUsecase, *biz.NoticeUsecase, *gorm.DB) {
 	if cfg.DBDSN == "" {
 		logger.Warn("HM_DB_DSN 未配置，仅健康检查可用；登录/成员接口返回 503")
-		return service.New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil), nil, nil, nil
+		return service.New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil), nil, nil, nil
 	}
 	db, err := data.Open(cfg.DBDSN)
 	if err != nil {
@@ -274,6 +294,7 @@ func buildServices(cfg conf.Config, logger *slog.Logger) (*service.Server, *biz.
 	subs := buildSubscriptions(cfg, db, logger)
 	bookings := biz.NewBookingUsecase(data.NewBookingRepo(db), cfg.LessonHoursPerSession)
 	lessons := biz.NewLessonUsecase(data.NewLessonRepo(db))
+	learning := biz.NewLearningUsecase(data.NewLearningRepo(db))
 	materials := biz.NewMaterialUsecase(data.NewMaterialRepo(db))
 	// 资料分类与分组矩阵按蓝本表 7 幂等补齐（owner 改过的不覆盖）。
 	if created, merr := materials.EnsureDefaults(context.Background()); merr != nil {
@@ -283,7 +304,7 @@ func buildServices(cfg conf.Config, logger *slog.Logger) (*service.Server, *biz.
 	}
 	classes := biz.NewClassUsecase(data.NewClassRepo(db))
 	notices := biz.NewNoticeUsecase(data.NewNoticeRepo(db))
-	return service.New(uc, dashboard, bind, crm, importUC, tasks, subs, bookings, lessons, materials,
+	return service.New(uc, dashboard, bind, crm, importUC, tasks, subs, bookings, lessons, learning, materials,
 		biz.NewOpsUsecase(data.NewOpsRepo(db)), classes, notices, issuer), subs, notices, db
 }
 

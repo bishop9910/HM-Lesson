@@ -34,6 +34,7 @@
       <text class="meta">{{ item.category_name }} · {{ gradeLabel(item.grade) }} · {{ item.files.length }} 个附件</text>
       <text v-if="item.description" class="desc">{{ item.description }}</text>
       <view class="actions">
+        <button class="mini" @tap="openAudience(item)">可见范围</button>
         <button v-if="item.status !== 'published'" class="mini" @tap="publish(item)">发布</button>
         <button v-if="item.status === 'published'" class="mini" @tap="archive(item)">归档</button>
         <button class="mini danger" @tap="remove(item)">删除</button>
@@ -67,6 +68,24 @@
         </view>
         <view class="btn primary" hover-class="press" @tap="submit">{{ saving ? '保存中…' : '保存为草稿' }}</view>
         <view class="btn" hover-class="press" @tap="closeSheet">取消</view>
+      </view>
+    </view>
+
+    <view v-if="audienceSheet" class="mask" @tap="audienceSheet = false">
+      <view class="sheet" @tap.stop>
+        <text class="sheet-title">可见范围 · {{ audienceMaterial?.title }}</text>
+        <text class="audience-hint">不选任何项 = 按分类的默认分组矩阵；选了则只对这些人群可见（任一命中）。</text>
+        <view class="audience-grid">
+          <view
+            v-for="opt in audienceOptions"
+            :key="`${opt.type}:${opt.value}`"
+            class="audience-chip"
+            :class="{ on: selectedAudience.includes(`${opt.type}:${opt.value}`) }"
+            @tap="toggleAudience(`${opt.type}:${opt.value}`)"
+          >{{ opt.label }}</view>
+        </view>
+        <view class="btn primary" hover-class="press" @tap="saveAudience">{{ audienceSaving ? '保存中…' : '保存可见范围' }}</view>
+        <view class="btn" hover-class="press" @tap="audienceSheet = false">取消</view>
       </view>
     </view>
   </view>
@@ -142,6 +161,71 @@ const publishedCount = computed(() => materials.value.filter((item) => item.stat
 const categoryChips = computed(() => [{ id: "", name: "全部" }, ...categories.value.map((c) => ({ id: c.id, name: c.name }))]);
 const categoryNames = computed(() => categories.value.map((c) => c.name));
 const currentCategoryName = computed(() => categories.value.find((c) => c.id === form.category_id)?.name || "");
+
+interface AudienceOption {
+  type: "group" | "course" | "grade";
+  value: string;
+  label: string;
+}
+const audienceOptions: AudienceOption[] = [
+  { type: "group", value: "class_active", label: "班课在读" },
+  { type: "group", value: "one_on_one", label: "一对一在读" },
+  { type: "group", value: "intent", label: "待转化意向" },
+  { type: "group", value: "visitor", label: "咨询访客" },
+  { type: "course", value: "class", label: "班课学员" },
+  { type: "course", value: "one_on_one", label: "一对一学员" },
+  { type: "course", value: "recording", label: "录播课学员" },
+  { type: "grade", value: "c1", label: "初一" },
+  { type: "grade", value: "c2", label: "初二" },
+  { type: "grade", value: "c3", label: "初三" },
+  { type: "grade", value: "g1", label: "高一" },
+  { type: "grade", value: "g2", label: "高二" },
+  { type: "grade", value: "g3", label: "高三" },
+  { type: "grade", value: "other", label: "其他年级" },
+];
+const audienceSheet = ref(false);
+const audienceSaving = ref(false);
+const audienceMaterial = ref<Material | null>(null);
+const selectedAudience = ref<string[]>([]);
+
+function openAudience(item: Material) {
+  audienceMaterial.value = item;
+  selectedAudience.value = [];
+  audienceSheet.value = true;
+  void request<{ audiences: { audience_type: string; audience_value: string }[] }>(
+    `/api/v1/materials/${item.id}/audiences`,
+    "GET",
+  )
+    .then((res) => {
+      selectedAudience.value = (res.audiences || []).map((a) => `${a.audience_type}:${a.audience_value}`);
+    })
+    .catch(() => undefined);
+}
+
+function toggleAudience(key: string) {
+  const index = selectedAudience.value.indexOf(key);
+  if (index >= 0) selectedAudience.value.splice(index, 1);
+  else selectedAudience.value.push(key);
+}
+
+async function saveAudience() {
+  const target = audienceMaterial.value;
+  if (!target) return;
+  audienceSaving.value = true;
+  try {
+    const audiences = selectedAudience.value.map((key) => {
+      const [type, value] = key.split(":");
+      return { audience_type: type, audience_value: value };
+    });
+    await request(`/api/v1/materials/${target.id}/audiences`, "PUT", { audiences });
+    uni.showToast({ title: "已保存", icon: "success" });
+    audienceSheet.value = false;
+  } catch (err) {
+    uni.showToast({ title: err instanceof ApiError ? err.message : "保存失败", icon: "none" });
+  } finally {
+    audienceSaving.value = false;
+  }
+}
 
 function gradeLabel(value: string): string {
   const index = gradeValues.indexOf(value);
@@ -556,4 +640,9 @@ onShow(() => {
   color: $hm-danger;
   border-color: rgba(185, 28, 28, 0.5);
 }
+
+.audience-hint { display: block; font-size: 22rpx; line-height: 1.6; color: $hm-muted; margin: 8rpx 0 16rpx; }
+.audience-grid { display: flex; flex-wrap: wrap; gap: 12rpx; margin-bottom: 12rpx; }
+.audience-chip { padding: 12rpx 22rpx; border-radius: 999rpx; font-size: 24rpx; border: 1rpx solid $hm-rule; color: $hm-ink; }
+.audience-chip.on { background: $hm-primary-strong; border-color: $hm-primary-strong; color: #f0fdfa; }
 </style>

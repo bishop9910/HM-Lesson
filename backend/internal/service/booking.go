@@ -13,16 +13,21 @@ import (
 
 // 时段与预约接口（M3）：教师端 /api/v1/slots、/api/v1/bookings，家长端 /api/v1/portal/*。
 type slotDTO struct {
-	ID            string `json:"id"`
-	StaffID       string `json:"staff_id"`
-	StaffName     string `json:"staff_name"`
-	StartAt       string `json:"start_at"`
-	EndAt         string `json:"end_at"`
-	Status        string `json:"status"`
-	Note          string `json:"note"`
-	BookingID     string `json:"booking_id"`
-	StudentName   string `json:"student_name"`
-	BookingStatus string `json:"booking_status"`
+	ID            string  `json:"id"`
+	StaffID       string  `json:"staff_id"`
+	StaffName     string  `json:"staff_name"`
+	StartAt       string  `json:"start_at"`
+	EndAt         string  `json:"end_at"`
+	Status        string  `json:"status"`
+	Note          string  `json:"note"`
+	BookingID     string  `json:"booking_id"`
+	StudentID     string  `json:"student_id,omitempty"`
+	StudentName   string  `json:"student_name"`
+	Grade         string  `json:"grade,omitempty"`
+	GuardianName  string  `json:"guardian_name,omitempty"`
+	BookingStatus string  `json:"booking_status"`
+	Attendance    string  `json:"attendance,omitempty"`
+	ConsumedAt    *string `json:"consumed_at,omitempty"`
 }
 
 type bookingDTO struct {
@@ -57,8 +62,13 @@ func toSlotDTO(s biz.Slot) slotDTO {
 		Status:        s.Status,
 		Note:          s.Note,
 		BookingID:     s.BookingID,
+		StudentID:     s.StudentID,
 		StudentName:   s.StudentName,
+		Grade:         s.Grade,
+		GuardianName:  s.GuardianName,
 		BookingStatus: s.BookingStatus,
+		Attendance:    s.Attendance,
+		ConsumedAt:    fmtTime(s.ConsumedAt),
 	}
 }
 

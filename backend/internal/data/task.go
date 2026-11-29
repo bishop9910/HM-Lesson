@@ -21,20 +21,32 @@ type TaskRepo struct {
 func NewTaskRepo(db *gorm.DB) *TaskRepo { return &TaskRepo{db: db} }
 
 const taskSelect = `
-SELECT t.id,t.title,t.description,t.type,t.status,t.due_at,t.published_at,t.created_at,
+SELECT t.id,t.title,t.description,t.type,t.course_type,t.status,t.due_at,t.published_at,t.created_at,
  (SELECT COUNT(*) FROM task_assignments a WHERE a.task_id=t.id) AS assigned_count,
  (SELECT COUNT(DISTINCT a.student_id) FROM task_assignments a WHERE a.task_id=t.id AND a.status IN ('submitted','reviewed','returned')) AS submitted_count,
  (SELECT COUNT(*) FROM task_assignments a WHERE a.task_id=t.id AND a.status='reviewed') AS reviewed_count,
  (SELECT COUNT(*) FROM task_assignments a WHERE a.task_id=t.id AND a.status='submitted') AS pending_review,
- (SELECT COUNT(*) FROM task_assignments a WHERE a.task_id=t.id AND a.status='pending' AND t.due_at IS NOT NULL AND t.due_at < NOW(3)) AS overdue_count
+ (SELECT COUNT(*) FROM task_assignments a WHERE a.task_id=t.id AND a.status='pending' AND t.due_at IS NOT NULL AND t.due_at < NOW(3)) AS overdue_count,
+ (SELECT COALESCE(GROUP_CONCAT(tg.grade ORDER BY tg.grade SEPARATOR ','), '') FROM task_grades tg WHERE tg.task_id=t.id) AS grades
 FROM tasks t`
 
 func scanTask(row interface{ Scan(...any) error }) (*biz.Task, error) {
 	var t biz.Task
 	var due, published sql.NullTime
-	if err := row.Scan(&t.ID, &t.Title, &t.Description, &t.Type, &t.Status, &due, &published, &t.CreatedAt,
-		&t.AssignedCount, &t.SubmittedCount, &t.ReviewedCount, &t.PendingReview, &t.OverdueCount); err != nil {
+	var courseType sql.NullString
+	var grades string
+	if err := row.Scan(&t.ID, &t.Title, &t.Description, &t.Type, &courseType, &t.Status, &due, &published, &t.CreatedAt,
+		&t.AssignedCount, &t.SubmittedCount, &t.ReviewedCount, &t.PendingReview, &t.OverdueCount, &grades); err != nil {
 		return nil, err
+	}
+	t.CourseType = courseType.String
+	t.Grades = []string{}
+	if grades != "" {
+		for _, g := range strings.Split(grades, ",") {
+			if g = strings.TrimSpace(g); g != "" {
+				t.Grades = append(t.Grades, g)
+			}
+		}
 	}
 	if due.Valid {
 		v := due.Time
@@ -47,23 +59,40 @@ func scanTask(row interface{ Scan(...any) error }) (*biz.Task, error) {
 	return &t, nil
 }
 
-func (r *TaskRepo) ListTasks(ctx context.Context, status, q string, limit, offset int) ([]biz.Task, int, error) {
+func (r *TaskRepo) ListTasks(ctx context.Context, f biz.TaskFilter) ([]biz.Task, int, error) {
 	where := []string{"1=1"}
 	args := []any{}
-	if status != "" {
+	if f.Status != "" {
 		where = append(where, "t.status=?")
-		args = append(args, status)
+		args = append(args, f.Status)
 	}
-	if q != "" {
+	if f.Query != "" {
 		where = append(where, "t.title LIKE ?")
-		args = append(args, "%"+q+"%")
+		args = append(args, "%"+f.Query+"%")
+	}
+	if f.CourseType != "" {
+		where = append(where, "t.course_type=?")
+		args = append(args, f.CourseType)
+	}
+	if len(f.Grades) > 0 {
+		where = append(where, "EXISTS (SELECT 1 FROM task_grades tg WHERE tg.task_id=t.id AND tg.grade IN (?))")
+		args = append(args, f.Grades)
+	}
+	if f.From != nil {
+		where = append(where, "COALESCE(t.due_at, t.created_at) >= ?")
+		args = append(args, *f.From)
+	}
+	if f.To != nil {
+		where = append(where, "COALESCE(t.due_at, t.created_at) <= ?")
+		args = append(args, *f.To)
 	}
 	clause := " WHERE " + strings.Join(where, " AND ")
 	var total int64
 	if err := r.db.WithContext(ctx).Raw("SELECT COUNT(*) FROM tasks t"+clause, args...).Scan(&total).Error; err != nil {
 		return nil, 0, err
 	}
-	rows, err := r.db.WithContext(ctx).Raw(taskSelect+clause+" ORDER BY t.created_at DESC LIMIT ? OFFSET ?", append(args, limit, offset)...).Rows()
+	rows, err := r.db.WithContext(ctx).Raw(taskSelect+clause+" ORDER BY t.created_at DESC LIMIT ? OFFSET ?",
+		append(args, f.PageSize, (f.Page-1)*f.PageSize)...).Rows()
 	if err != nil {
 		return nil, 0, err
 	}
@@ -84,11 +113,26 @@ func (r *TaskRepo) CreateTask(ctx context.Context, t *biz.Task) error {
 	if t.DueAt != nil {
 		due = *t.DueAt
 	}
-	return r.db.WithContext(ctx).Exec(
-		`INSERT INTO tasks (id,title,description,type,status,due_at,created_by,created_at)
-		 VALUES (?,?,?,?,?,?,?,NOW(3))`,
-		t.ID, t.Title, t.Description, t.Type, t.Status, due, t.CreatedBy,
-	).Error
+	var courseType any
+	if t.CourseType != "" {
+		courseType = t.CourseType
+	}
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(
+			`INSERT INTO tasks (id,title,description,type,course_type,status,due_at,created_by,created_at)
+			 VALUES (?,?,?,?,?,?,?,?,NOW(3))`,
+			t.ID, t.Title, t.Description, t.Type, courseType, t.Status, due, t.CreatedBy,
+		).Error; err != nil {
+			return err
+		}
+		for _, g := range t.Grades {
+			if err := tx.Exec("INSERT INTO task_grades (id,task_id,grade,created_at) VALUES (?,?,?,NOW(3))",
+				biz.NewID(), t.ID, g).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func (r *TaskRepo) GetTask(ctx context.Context, id string) (*biz.Task, error) {
@@ -197,6 +241,14 @@ func (r *TaskRepo) PublishTask(ctx context.Context, taskID string, studentIDs []
 				"/pages/portal/tasks/detail?id="+assignmentID, payload); err != nil {
 				return err
 			}
+		}
+		// 发布时把实际对象的年级并入 task_grades，供列表按年级筛选（M10-B）。
+		if err := tx.Exec(`
+INSERT IGNORE INTO task_grades (id, task_id, grade, created_at)
+SELECT UUID(), ?, grade, NOW(3) FROM students
+WHERE id IN (?) AND grade IS NOT NULL AND grade <> ''
+GROUP BY grade`, taskID, studentIDs).Error; err != nil {
+			return err
 		}
 		if err := tx.Exec(`
 INSERT INTO notifications (id,guardian_id,student_id,kind,title,body,ref_type,ref_id,created_at)

@@ -5,6 +5,8 @@
 > 读者：前端开发、UI、测试、后续接手的 AI Agent
 > 关联：[README](../README.md) · [backend-requirements.md](backend-requirements.md) · [open-questions.md](open-questions.md)
 
+> 📌 **2026-11-29 变更已确认（Q29–Q38 全 A，实施中）**：任务筛选条、预约周课表 + 抽屉、课时台账「按课时 / 录播服务」分区、学员多标签筛选、学员详情「学情 / 作业」Tab、家长端录播提交页、资料 audience 编辑。页面清单与交互以 [`m10-implementation.md`](m10-implementation.md) §5 为准；本文旧页面规格不变，新增页面实现后补入正文。
+
 ---
 
 ## 1. 客户端范围
@@ -450,6 +452,18 @@ frontend/
 - 长文本（评语/说明）用 `wd-textarea` 自适应高度，最多 6 行后内部滚动。
 - 危险操作（归档、扣课时、删除资料、停用成员）必须二次确认 + 填原因。
 - 教师模式不做复杂动画；页面切换保持系统默认。
+
+### 6.11 M10 新增/改造页面（2026-11-29，已实现）
+
+- **学员列表 `pages/students/index.vue`**：分组 chips 下增加年级多选与课程标签多选（班课/一对一/录播），参数 `grades`、`courses`；卡片显示年级中文与课程标签。
+- **任务列表 `pages/tasks/index.vue`**：状态 chips 下增加课程类型 chips、年级 picker、起止日期 picker 与重置；请求带 `course_type/grade/from/to`；卡片 meta 显示课程类型与年级；新建表单增加课程类型（班课/一对一）。
+- **可预约时段 `pages/slots/index.vue`**：默认周视图，按 7 天分组显示时间、状态、学员名；上周/下周切换；点击时段弹底部详情（状态、预约、学员、年级、家长、出勤、消课、备注、取消）；可切回列表视图。
+- **课时台账 `pages/lessons/index.vue`**：顶部「按课时 / 录播服务」双 Tab；录播服务列表显示学员、服务期、剩余天数（≤7 天标红）、状态、删除；owner 可登记服务期。
+- **学员详情 `pages/student/index.vue`**：新增「学习档案」区，三 Tab：学情（时间线、家长可见标记、owner 新增）、作业汇总（应交/已交/已批/逾期 + 最近 20 条）、录播服务期。
+- **资料库 `pages/materials/index.vue`**：每份资料增加「可见范围」，多选 group/course/grade（OR 命中，空=回退矩阵）。
+- **录播反馈 `pkg-teacher/pages/recording/index.vue`**：待反馈/已反馈/全部；卡片显示学员、标题、附件缩略图、说明；点击填写反馈、可选 0–100 分、通过/打回。
+- **家长端 `pages/portal/recording.vue`**：选择学员，提交练习/笔记（标题、说明、最多 9 张图片），列表显示状态与老师反馈/分数；门户首页增加「录播提交」入口。
+- **工作台**：新增「录播反馈」磁贴。
 
 ## 7. 设计系统
 

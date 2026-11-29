@@ -1,4 +1,4 @@
-// v1.3.6 线上冒烟：版本号 + M6 通知 + M7 班课 + M9 看板 + M8 门户聚合。
+// v1.3.9 线上冒烟：版本号 + M6 通知 + M7 班课 + M9 看板 + M8 门户聚合。
 // 运行：$env:HM_PROBE_PASSWORD="..."; node scripts/dev/probe-m6.mjs
 const BASE = "https://hm-lesson-353410-10-1540142477.sh.run.tcloudbase.com";
 
@@ -44,7 +44,7 @@ async function main() {
   let r = await call("GET", "/healthz");
   const version = r.data?.version;
   record("healthz", r.status, [200], `version=${version}`);
-  record("healthz version is 1.3.6", version === "1.3.6" ? 200 : 500, [200], `got ${version}`);
+  record("healthz version is 1.3.9", version === "1.3.9" ? 200 : 500, [200], `got ${version}`);
 
   r = await call("GET", "/readyz");
   record("readyz", r.status, [200]);

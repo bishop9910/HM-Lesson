@@ -30,6 +30,7 @@ type studentRow struct {
 	GroupCode      string
 	Status         string
 	Tags           []byte
+	CourseTags     string
 	NextFollowUpAt sql.NullTime
 	Note           string
 	CreatedBy      string
@@ -42,10 +43,17 @@ func (r studentRow) toBiz() biz.Student {
 		ID: r.ID, Name: r.Name, Grade: r.Grade, School: r.School,
 		GroupCode: r.GroupCode, Status: r.Status, Note: r.Note,
 		CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
-		Tags: []string{},
+		Tags: []string{}, CourseTags: []string{},
 	}
 	if len(r.Tags) > 0 {
 		_ = json.Unmarshal(r.Tags, &s.Tags)
+	}
+	if r.CourseTags != "" {
+		for _, v := range strings.Split(r.CourseTags, ",") {
+			if v = strings.TrimSpace(v); v != "" {
+				s.CourseTags = append(s.CourseTags, v)
+			}
+		}
 	}
 	if r.NextFollowUpAt.Valid {
 		t := r.NextFollowUpAt.Time
@@ -56,12 +64,27 @@ func (r studentRow) toBiz() biz.Student {
 
 const studentColumns = "id,name,grade,school,group_code,status,tags,next_follow_up_at,note,created_by,created_at,updated_at"
 
+// courseTagSelect 把课程标签聚合进列表/详情（MySQL 5.7 用相关子查询，避免 N+1）。
+const courseTagSelect = "(SELECT COALESCE(GROUP_CONCAT(st.value ORDER BY st.value SEPARATOR ','), '') FROM student_tags st WHERE st.student_id = students.id AND st.dimension = 'course') AS course_tags"
+
 func (r *crmRepo) ListStudents(ctx context.Context, f biz.StudentFilter) ([]biz.Student, int, error) {
 	where := []string{"archived_at IS NULL"}
 	args := []any{}
 	if f.Group != "" {
 		where = append(where, "group_code = ?")
 		args = append(args, f.Group)
+	}
+	if len(f.Groups) > 0 {
+		where = append(where, "group_code IN (?)")
+		args = append(args, f.Groups)
+	}
+	if len(f.Grades) > 0 {
+		where = append(where, "grade IN (?)")
+		args = append(args, f.Grades)
+	}
+	if len(f.Courses) > 0 {
+		where = append(where, "EXISTS (SELECT 1 FROM student_tags st WHERE st.student_id = students.id AND st.dimension = 'course' AND st.value IN (?))")
+		args = append(args, f.Courses)
 	}
 	if f.Status != "" {
 		where = append(where, "status = ?")
@@ -80,7 +103,7 @@ func (r *crmRepo) ListStudents(ctx context.Context, f biz.StudentFilter) ([]biz.
 	offset := (f.Page - 1) * f.PageSize
 	var rows []studentRow
 	err := r.db.WithContext(ctx).
-		Raw("SELECT "+studentColumns+" FROM students WHERE "+cond+" ORDER BY created_at DESC LIMIT ? OFFSET ?", append(args, f.PageSize, offset)...).
+		Raw("SELECT "+studentColumns+","+courseTagSelect+" FROM students WHERE "+cond+" ORDER BY created_at DESC LIMIT ? OFFSET ?", append(args, f.PageSize, offset)...).
 		Scan(&rows).Error
 	if err != nil {
 		return nil, 0, err
@@ -94,7 +117,7 @@ func (r *crmRepo) ListStudents(ctx context.Context, f biz.StudentFilter) ([]biz.
 
 func (r *crmRepo) GetStudent(ctx context.Context, id string) (*biz.Student, error) {
 	var row studentRow
-	err := r.db.WithContext(ctx).Raw("SELECT "+studentColumns+" FROM students WHERE id = ?", id).Scan(&row).Error
+	err := r.db.WithContext(ctx).Raw("SELECT "+studentColumns+","+courseTagSelect+" FROM students WHERE id = ?", id).Scan(&row).Error
 	if err != nil {
 		return nil, err
 	}
@@ -107,15 +130,32 @@ func (r *crmRepo) GetStudent(ctx context.Context, id string) (*biz.Student, erro
 
 func (r *crmRepo) CreateStudent(ctx context.Context, s *biz.Student) (*biz.Student, error) {
 	tags, _ := json.Marshal(s.Tags)
-	err := r.db.WithContext(ctx).Exec(
-		`INSERT INTO students (id,name,grade,school,group_code,status,tags,next_follow_up_at,note,created_by)
-		 VALUES (?,?,?,?,?,?,?,?,?,?)`,
-		s.ID, s.Name, s.Grade, s.School, s.GroupCode, s.Status, string(tags), s.NextFollowUpAt, s.Note, s.CreatedBy,
-	).Error
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(
+			`INSERT INTO students (id,name,grade,school,group_code,status,tags,next_follow_up_at,note,created_by)
+			 VALUES (?,?,?,?,?,?,?,?,?,?)`,
+			s.ID, s.Name, s.Grade, s.School, s.GroupCode, s.Status, string(tags), s.NextFollowUpAt, s.Note, s.CreatedBy,
+		).Error; err != nil {
+			return err
+		}
+		return insertStudentCourses(ctx, tx, s.ID, s.CourseTags)
+	})
 	if err != nil {
 		return nil, err
 	}
 	return r.GetStudent(ctx, s.ID)
+}
+
+func insertStudentCourses(ctx context.Context, tx *gorm.DB, studentID string, courses []string) error {
+	for _, c := range courses {
+		if err := tx.WithContext(ctx).Exec(
+			`INSERT INTO student_tags (id, student_id, dimension, value) VALUES (?,?,?,?)`,
+			biz.NewID(), studentID, "course", c,
+		).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (r *crmRepo) UpdateStudent(ctx context.Context, id string, in biz.UpdateStudentInput) (*biz.Student, error) {
@@ -147,14 +187,28 @@ func (r *crmRepo) UpdateStudent(ctx context.Context, id string, in biz.UpdateStu
 	if in.Note != nil {
 		updates["note"] = strings.TrimSpace(*in.Note)
 	}
-	if len(updates) > 0 {
-		res := r.db.WithContext(ctx).Table("students").Where("id = ? AND archived_at IS NULL", id).Updates(updates)
-		if res.Error != nil {
-			return nil, res.Error
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if len(updates) > 0 {
+			res := tx.Table("students").Where("id = ? AND archived_at IS NULL", id).Updates(updates)
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 {
+				return biz.ErrStudentNotFound
+			}
 		}
-		if res.RowsAffected == 0 {
-			return nil, biz.ErrStudentNotFound
+		if in.CourseTags != nil {
+			if err := tx.Exec("DELETE FROM student_tags WHERE student_id = ? AND dimension = 'course'", id).Error; err != nil {
+				return err
+			}
+			if err := insertStudentCourses(ctx, tx, id, *in.CourseTags); err != nil {
+				return err
+			}
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	if in.Status != nil {
 		// 学员结课/流失后，家长若已没有任何在读学员，账号转为 disabled，进入 owner 的待清理列表。

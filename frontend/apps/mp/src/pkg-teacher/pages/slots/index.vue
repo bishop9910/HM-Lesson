@@ -11,14 +11,37 @@ interface Slot {
   status: string;
   note: string;
   booking_id: string;
+  student_id?: string;
   student_name: string;
+  grade?: string;
+  guardian_name?: string;
   booking_status: string;
+  attendance?: string;
+  consumed_at?: string;
 }
 
 const slots = ref<Slot[]>([]);
 const loading = ref(true);
 const error = ref("");
 const saving = ref(false);
+const viewMode = ref<"list" | "week">("week");
+const weekStart = ref(mondayOf(new Date()));
+const selectedSlot = ref<Slot | null>(null);
+
+const listSlots = computed(() => (viewMode.value === "list" ? slots.value : []));
+const attendanceLabels: Record<string, string> = {
+  present: "已到课",
+  absent: "未到课",
+  no_show: "未到课",
+  late: "迟到",
+};
+const bookingStatusLabels: Record<string, string> = {
+  pending: "待审核",
+  approved: "已确认",
+  rejected: "已驳回",
+  cancelled: "已取消",
+  completed: "已消课",
+};
 
 const today = new Date();
 const startDate = ref(fmtDate(today));
@@ -43,9 +66,53 @@ function fmtDate(d: Date): string {
   return `${d.getFullYear()}-${m}-${day}`;
 }
 
+function mondayOf(d: Date): string {
+  const copy = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const offset = (copy.getDay() + 6) % 7;
+  copy.setDate(copy.getDate() - offset);
+  return fmtDate(copy);
+}
+
+function addDays(date: string, days: number): Date {
+  const d = new Date(`${date}T00:00:00+08:00`);
+  d.setDate(d.getDate() + days);
+  return d;
+}
+
+function shiftWeek(delta: number): void {
+  weekStart.value = fmtDate(addDays(weekStart.value, delta * 7));
+  void load();
+}
+
+interface WeekDay {
+  date: string;
+  label: string;
+  slots: Slot[];
+}
+
+const weekDays = computed<WeekDay[]>(() => {
+  const out: WeekDay[] = [];
+  const labels = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+  for (let i = 0; i < 7; i += 1) {
+    const d = addDays(weekStart.value, i);
+    const date = fmtDate(d);
+    out.push({
+      date,
+      label: `${labels[i]} ${d.getMonth() + 1}/${d.getDate()}`,
+      slots: slots.value.filter((s) => fmtDate(new Date(s.start_at)) === date),
+    });
+  }
+  return out;
+});
+
 function fmt(iso: string): string {
   const d = new Date(iso);
-  return `${d.getMonth() + 1}月${d.getDate()}日 ${`${d.getHours()}`.padStart(2, "0")}:${`${d.getMinutes()}`.padStart(2, "0")}`;
+  return `${d.getMonth() + 1}月${d.getDate()}日 ${timeOf(iso)}`;
+}
+
+function timeOf(iso: string): string {
+  const d = new Date(iso);
+  return `${`${d.getHours()}`.padStart(2, "0")}:${`${d.getMinutes()}`.padStart(2, "0")}`;
 }
 
 function isoOf(date: string, time: string): string {
@@ -56,13 +123,39 @@ async function load(): Promise<void> {
   loading.value = true;
   error.value = "";
   try {
-    const res = await request<{ items: Slot[] }>("/api/v1/slots", "GET");
+    const params: string[] = [];
+    if (viewMode.value === "week") {
+      params.push(`from=${encodeURIComponent(`${weekStart.value}T00:00:00+08:00`)}`);
+      params.push(`to=${encodeURIComponent(`${fmtDate(addDays(weekStart.value, 7))}T00:00:00+08:00`)}`);
+    }
+    const res = await request<{ items: Slot[] }>(`/api/v1/slots${params.length ? `?${params.join("&")}` : ""}`, "GET");
     slots.value = res.items;
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : "加载失败";
   } finally {
     loading.value = false;
   }
+}
+
+function switchView(mode: "list" | "week"): void {
+  viewMode.value = mode;
+  void load();
+}
+
+function openSlot(slot: Slot): void {
+  selectedSlot.value = slot;
+}
+
+function slotStateText(slot: Slot): string {
+  if (slot.status === "completed") return "已消课";
+  if (slot.booking_id) return bookingStatusLabels[slot.booking_status] || "已预约";
+  return "未预约";
+}
+
+function slotStateClass(slot: Slot): string {
+  if (slot.status === "completed") return "done";
+  if (slot.booking_id) return "booked";
+  return "open";
 }
 
 async function createSlot(): Promise<void> {
@@ -140,7 +233,16 @@ onShow(load);
   <view class="page">
     <view class="head">
       <text class="title">可预约时段</text>
-      <text class="sub">{{ slots.length }} 个</text>
+      <view class="seg">
+        <text :class="{ on: viewMode === 'week' }" @tap="switchView('week')">周视图</text>
+        <text :class="{ on: viewMode === 'list' }" @tap="switchView('list')">列表</text>
+      </view>
+    </view>
+
+    <view v-if="viewMode === 'week'" class="week-nav">
+      <text class="link" @tap="shiftWeek(-1)">‹ 上周</text>
+      <text class="week-range">{{ weekStart }} 起</text>
+      <text class="link" @tap="shiftWeek(1)">下周 ›</text>
     </view>
 
     <view class="card">
@@ -187,8 +289,30 @@ onShow(load);
 
     <view v-if="loading" class="hint">加载中…</view>
     <view v-else-if="error" class="hint error" @tap="load">{{ error }}，点此重试</view>
+
+    <view v-else-if="viewMode === 'week'" class="week">
+      <view v-for="day in weekDays" :key="day.date" class="day">
+        <text class="day-label">{{ day.label }}</text>
+        <text v-if="!day.slots.length" class="day-empty">无时段</text>
+        <view
+          v-for="slot in day.slots"
+          :key="slot.id"
+          class="slot-mini"
+          :class="slotStateClass(slot)"
+          @tap="openSlot(slot)"
+        >
+          <view class="mini-top">
+            <text class="mini-time">{{ timeOf(slot.start_at) }}–{{ timeOf(slot.end_at) }}</text>
+            <text class="mini-state">{{ slotStateText(slot) }}</text>
+          </view>
+          <text v-if="slot.student_name" class="mini-stu">{{ slot.student_name }}</text>
+          <text v-else class="mini-empty">暂无人预约</text>
+        </view>
+      </view>
+    </view>
+
     <view v-else-if="slots.length === 0" class="hint">还没有开放时段，家长暂时无法预约。</view>
-    <view v-for="slot in slots" :key="slot.id" class="slot">
+    <view v-for="slot in listSlots" :key="slot.id" class="slot" @tap="openSlot(slot)">
       <view class="row">
         <text class="when">{{ fmt(slot.start_at) }}</text>
         <text class="badge" :class="slot.status">{{ statusLabel[slot.status] ?? slot.status }}</text>
@@ -196,7 +320,29 @@ onShow(load);
       <text v-if="slot.note" class="note">{{ slot.note }}</text>
       <view class="row foot">
         <text class="who">{{ slot.student_name ? `${slot.student_name} 已预约` : "暂无人预约" }}</text>
-        <text v-if="slot.status === 'open'" class="link" @tap="cancelSlot(slot)">取消时段</text>
+        <text v-if="slot.status === 'open'" class="link danger" @tap.stop="cancelSlot(slot)">取消时段</text>
+      </view>
+    </view>
+
+    <view v-if="selectedSlot" class="mask" @tap.self="selectedSlot = null">
+      <view class="sheet" @tap.stop>
+        <view class="sheet-head">
+          <text class="sheet-title">{{ fmt(selectedSlot.start_at) }}</text>
+          <text class="link" @tap="selectedSlot = null">关闭</text>
+        </view>
+        <view class="detail-row"><text class="label">状态</text><text>{{ statusLabel[selectedSlot.status] ?? selectedSlot.status }}</text></view>
+        <view class="detail-row"><text class="label">预约</text><text>{{ slotStateText(selectedSlot) }}</text></view>
+        <view v-if="selectedSlot.student_name" class="detail-row"><text class="label">学员</text><text>{{ selectedSlot.student_name }}</text></view>
+        <view v-if="selectedSlot.grade" class="detail-row"><text class="label">年级</text><text>{{ selectedSlot.grade }}</text></view>
+        <view v-if="selectedSlot.guardian_name" class="detail-row"><text class="label">家长</text><text>{{ selectedSlot.guardian_name }}</text></view>
+        <view v-if="selectedSlot.attendance" class="detail-row"><text class="label">出勤</text><text>{{ attendanceLabels[selectedSlot.attendance] || selectedSlot.attendance }}</text></view>
+        <view v-if="selectedSlot.consumed_at" class="detail-row"><text class="label">消课</text><text>{{ fmt(selectedSlot.consumed_at) }}</text></view>
+        <view v-if="selectedSlot.note" class="detail-row"><text class="label">备注</text><text>{{ selectedSlot.note }}</text></view>
+        <button
+          v-if="selectedSlot.status === 'open'"
+          class="btn ghost"
+          @tap="cancelSlot(selectedSlot); selectedSlot = null"
+        >取消该时段</button>
       </view>
     </view>
   </view>
@@ -232,6 +378,29 @@ onShow(load);
 .foot { margin-top: 12rpx; }
 .who { color: $hm-muted; font-size: 23rpx; }
 .link { color: $hm-danger; font-size: 24rpx; }
+.link.danger { color: $hm-danger; }
+.seg { display: flex; border: 1rpx solid $hm-rule; border-radius: 999rpx; overflow: hidden; }
+.seg text { font-size: 23rpx; padding: 8rpx 20rpx; color: $hm-muted; }
+.seg text.on { background: $hm-primary; color: #fff; }
+.week-nav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16rpx; }
+.week-range { font-size: 24rpx; color: $hm-muted; }
+.day { margin-bottom: 22rpx; }
+.day-label { display: block; font-size: 25rpx; font-weight: 600; color: $hm-ink; margin-bottom: 10rpx; }
+.day-empty { display: block; font-size: 23rpx; color: $hm-muted; padding: 12rpx 0; }
+.slot-mini { border: 1rpx solid $hm-rule; border-left: 6rpx solid $hm-primary; border-radius: 10rpx; padding: 14rpx 18rpx; margin-bottom: 10rpx; background: $hm-surface; }
+.slot-mini.booked { border-left-color: #f59e0b; background: #fffbeb; }
+.slot-mini.done { border-left-color: #94a3b8; background: #f8fafc; }
+.mini-top { display: flex; justify-content: space-between; align-items: center; }
+.mini-time { font-size: 26rpx; font-weight: 600; color: $hm-ink; }
+.mini-state { font-size: 21rpx; color: $hm-muted; }
+.mini-stu { display: block; font-size: 23rpx; color: $hm-primary-strong; margin-top: 6rpx; }
+.mini-empty { display: block; font-size: 22rpx; color: $hm-muted; margin-top: 6rpx; }
+.mask { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); display: flex; align-items: flex-end; z-index: 30; }
+.sheet { width: 100%; background: $hm-paper; border-radius: 28rpx 28rpx 0 0; padding: 30rpx 24rpx calc(30rpx + env(safe-area-inset-bottom)); box-sizing: border-box; }
+.sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20rpx; }
+.sheet-title { font-family: $hm-serif; font-size: 30rpx; font-weight: 700; color: $hm-ink; }
+.detail-row { display: flex; gap: 20rpx; padding: 12rpx 0; font-size: 26rpx; border-bottom: 1rpx solid $hm-rule; }
+.detail-row .label { width: 96rpx; color: $hm-muted; }
 .hint { color: $hm-muted; text-align: center; padding: 40rpx 0; font-size: 25rpx; }
 .hint.error { color: $hm-danger; }
 </style>

@@ -16,8 +16,10 @@ type taskDTO struct {
 	ID             string  `json:"id"`
 	Title          string  `json:"title"`
 	Description    string  `json:"description"`
-	Type           string  `json:"type"`
-	Status         string  `json:"status"`
+	Type           string   `json:"type"`
+	CourseType     string   `json:"course_type"`
+	Grades         []string `json:"grades"`
+	Status         string   `json:"status"`
 	DueAt          *string `json:"due_at,omitempty"`
 	PublishedAt    *string `json:"published_at,omitempty"`
 	CreatedAt      string  `json:"created_at"`
@@ -71,8 +73,13 @@ func toTaskDTO(t biz.Task) taskDTO {
 	if t.AssignedCount > 0 {
 		rate = float64(t.SubmittedCount) / float64(t.AssignedCount)
 	}
+	grades := t.Grades
+	if grades == nil {
+		grades = []string{}
+	}
 	return taskDTO{
 		ID: t.ID, Title: t.Title, Description: t.Description, Type: t.Type, Status: t.Status,
+		CourseType: t.CourseType, Grades: grades,
 		DueAt: fmtTime(t.DueAt), PublishedAt: fmtTime(t.PublishedAt),
 		CreatedAt:     t.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
 		AssignedCount: t.AssignedCount, SubmittedCount: t.SubmittedCount, ReviewedCount: t.ReviewedCount,
@@ -114,7 +121,20 @@ func (s *Server) ListTasks(ctx khttp.Context) error {
 		return err
 	}
 	page, _ := strconv.Atoi(ctx.Query().Get("page"))
-	items, total, err := s.tasks.List(ctx, ctx.Query().Get("status"), ctx.Query().Get("q"), page, 20)
+	from, _ := parseDateTimeAny(ctx.Query().Get("from"))
+	to, _ := parseDateTimeAny(ctx.Query().Get("to"))
+	var fromPtr, toPtr *time.Time
+	if !from.IsZero() {
+		fromPtr = &from
+	}
+	if !to.IsZero() {
+		toPtr = &to
+	}
+	items, total, err := s.tasks.List(ctx, biz.TaskFilter{
+		Status: ctx.Query().Get("status"), Query: ctx.Query().Get("q"),
+		CourseType: ctx.Query().Get("course_type"), Grades: splitCSV(ctx.Query().Get("grade")),
+		From: fromPtr, To: toPtr, Page: page, PageSize: 20,
+	})
 	if err != nil {
 		return mapTaskError(ctx, err)
 	}
@@ -126,10 +146,12 @@ func (s *Server) ListTasks(ctx khttp.Context) error {
 }
 
 type createTaskRequest struct {
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Type        string `json:"type"`
-	DueAt       string `json:"due_at"`
+	Title       string   `json:"title"`
+	Description string   `json:"description"`
+	Type        string   `json:"type"`
+	CourseType  string   `json:"course_type"`
+	Grades      []string `json:"grades"`
+	DueAt       string   `json:"due_at"`
 }
 
 func (s *Server) CreateTask(ctx khttp.Context) error {
@@ -145,7 +167,7 @@ func (s *Server) CreateTask(ctx khttp.Context) error {
 	if perr != nil {
 		return fail(ctx, http.StatusBadRequest, "INVALID_DUE_AT", "截止时间格式错误")
 	}
-	t, err := s.tasks.Create(ctx, staff.ID, req.Title, req.Description, req.Type, &due)
+	t, err := s.tasks.Create(ctx, staff.ID, req.Title, req.Description, req.Type, req.CourseType, req.Grades, &due)
 	if err != nil {
 		return mapTaskError(ctx, err)
 	}

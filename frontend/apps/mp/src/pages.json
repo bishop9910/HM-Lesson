@@ -54,6 +54,10 @@
       "style": { "navigationBarTitleText": "学习资料" }
     },
     {
+      "path": "pages/portal/recording",
+      "style": { "navigationBarTitleText": "录播课提交" }
+    },
+    {
       "path": "pages/portal/notices",
       "style": { "navigationBarTitleText": "消息中心" }
     }
@@ -123,6 +127,9 @@
           "style": { "navigationBarTitleText": "资料库" }
         },
         {
+          "path": "pages/recording/index",
+          "style": { "navigationBarTitleText": "录播反馈" }
+        },        {
           "path": "pages/system/index",
           "style": { "navigationBarTitleText": "系统维护" }
         },

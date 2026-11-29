@@ -17,7 +17,7 @@ type fakeTaskRepo struct {
 	submitArgs  []any
 }
 
-func (f *fakeTaskRepo) ListTasks(context.Context, string, string, int, int) ([]Task, int, error) {
+func (f *fakeTaskRepo) ListTasks(context.Context, TaskFilter) ([]Task, int, error) {
 	return nil, 0, nil
 }
 
@@ -108,7 +108,7 @@ func TestTaskCreateValidation(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := &fakeTaskRepo{}
-			_, err := NewTaskUsecase(repo).Create(context.Background(), "staff-1", tc.title, "", tc.typ, tc.due)
+			_, err := NewTaskUsecase(repo).Create(context.Background(), "staff-1", tc.title, "", tc.typ, "", nil, tc.due)
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("err=%v want=%v", err, tc.want)
 			}

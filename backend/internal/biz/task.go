@@ -33,7 +33,9 @@ type Task struct {
 	Title          string
 	Description    string
 	Type           string
+	CourseType     string
 	Status         string
+	Grades         []string
 	DueAt          *time.Time
 	PublishedAt    *time.Time
 	CreatedAt      time.Time
@@ -43,6 +45,18 @@ type Task struct {
 	ReviewedCount  int
 	PendingReview  int
 	OverdueCount   int
+}
+
+// TaskFilter 是教师端任务列表的筛选条件（M10-B）。
+type TaskFilter struct {
+	Status     string
+	Query      string
+	CourseType string
+	Grades     []string
+	From       *time.Time
+	To         *time.Time
+	Page       int
+	PageSize   int
 }
 
 // Submission 是一次作业提交。
@@ -109,7 +123,7 @@ type TaskTemplate struct {
 
 // TaskRepo 是任务持久化接口。
 type TaskRepo interface {
-	ListTasks(ctx context.Context, status, q string, limit, offset int) ([]Task, int, error)
+	ListTasks(ctx context.Context, f TaskFilter) ([]Task, int, error)
 	CreateTask(ctx context.Context, t *Task) error
 	GetTask(ctx context.Context, id string) (*Task, error)
 	SetTaskStatus(ctx context.Context, id, from, to string) error
@@ -139,18 +153,27 @@ func NewTaskUsecase(repo TaskRepo) *TaskUsecase {
 	return &TaskUsecase{repo: repo}
 }
 
-func (u *TaskUsecase) List(ctx context.Context, status, q string, page, pageSize int) ([]Task, int, error) {
-	if page < 1 {
-		page = 1
+func (u *TaskUsecase) List(ctx context.Context, f TaskFilter) ([]Task, int, error) {
+	if f.Page < 1 {
+		f.Page = 1
 	}
-	if pageSize < 1 || pageSize > 50 {
-		pageSize = 20
+	if f.PageSize < 1 || f.PageSize > 50 {
+		f.PageSize = 20
 	}
-	return u.repo.ListTasks(ctx, status, strings.TrimSpace(q), pageSize, (page-1)*pageSize)
+	if f.CourseType != "" && !IsValidCourse(f.CourseType) {
+		return nil, 0, ErrInvalidTask
+	}
+	for _, g := range f.Grades {
+		if !IsValidGradeCode(g) {
+			return nil, 0, ErrInvalidTask
+		}
+	}
+	f.Query = strings.TrimSpace(f.Query)
+	return u.repo.ListTasks(ctx, f)
 }
 
-// Create 新建草稿任务。
-func (u *TaskUsecase) Create(ctx context.Context, authorID, title, description, typ string, dueAt *time.Time) (*Task, error) {
+// Create 新建草稿任务；course_type 可为空（混合对象），grades 是建草稿时的目标年级。
+func (u *TaskUsecase) Create(ctx context.Context, authorID, title, description, typ, courseType string, grades []string, dueAt *time.Time) (*Task, error) {
 	title = strings.TrimSpace(title)
 	if title == "" || len([]rune(title)) > 128 {
 		return nil, ErrInvalidTask
@@ -163,11 +186,24 @@ func (u *TaskUsecase) Create(ctx context.Context, authorID, title, description, 
 	default:
 		return nil, ErrInvalidTask
 	}
+	if courseType != "" && !IsValidCourse(courseType) {
+		return nil, ErrInvalidTask
+	}
+	seen := make(map[string]bool, len(grades))
+	normalized := make([]string, 0, len(grades))
+	for _, g := range grades {
+		if !IsValidGradeCode(g) || seen[g] {
+			continue
+		}
+		seen[g] = true
+		normalized = append(normalized, g)
+	}
 	if dueAt == nil {
 		return nil, ErrInvalidTask
 	}
 	t := &Task{
 		ID: NewID(), Title: title, Description: description, Type: typ,
+		CourseType: courseType, Grades: normalized,
 		Status: TaskDraft, DueAt: dueAt, CreatedAt: time.Now().UTC(), CreatedBy: authorID,
 	}
 	if err := u.repo.CreateTask(ctx, t); err != nil {

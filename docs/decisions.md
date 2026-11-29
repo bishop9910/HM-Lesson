@@ -34,6 +34,10 @@
 | ADR-026 | 产品定位为工具类（作业收集/家校协作），砍掉一切 IM | 已采纳（2026-11-22 用户指令） |
 | ADR-027 | 一期不引入 Redis（MySQL 计数 + 进程内缓存） | 已采纳（Q24） |
 | ADR-028 | 迁移执行器：项目内置 runner，恢复版本化迁移 | 已采纳（2026-11-23 用户要求恢复迁移） |
+| ADR-033 | 录播课体系立项：只做服务期 + 自主提交/反馈，不做视频托管/播放/售课 | 已采纳（Q29，2026-11-29） |
+| ADR-034 | 学员主分组 + `student_tags` 多标签；年级统一枚举并迁移存量 | 已采纳（Q30/Q31，2026-11-29） |
+| ADR-035 | 任务显式 `course_type` + `task_grades`；预约周课表只读 + 抽屉 | 已采纳（Q32/Q36，2026-11-29） |
+| ADR-036 | 资料 `material_audiences` 叠加矩阵；学情用 `student_observations` + 作业实时汇总 | 已采纳（Q34/Q35，2026-11-29） |
 
 ---
 
@@ -529,6 +533,71 @@
 **影响**：`docs/data-model.md` §3.5/§3.7 与理想模型的差异已在该处「实现现状」引用块中记录；后续若要四态班级或独立出勤表，需要新迁移做数据搬迁。
 
 **回滚**：`000012` 的 down 删除 `audience_type`/`file_ids`/`renotified_at` 与索引；服务端回滚后通知发送仍可用（只剩 `draft`/`sent` 与受众 JSON），48h 再推能力消失。
+
+## ADR-033 录播课体系立项：只做服务期 + 自主提交/反馈
+
+**背景**：录播课原列在 README §13 与 TODO「明确不做」中。甲方 2026-11-29 明确要求：录播课按服务期消耗（如购买一期 3 个月）、学生自主听课做练习并把练习/笔记上传、老师给反馈。这不是纯展示改造，会新增业务对象与家长端/教师端页面；同时项目是「工具类」小程序，不能引入视频托管、播放与售课。
+
+**决定**：
+- Q29 采纳 A，录播课体系作为 M10 立项，分 A1（标签 + 服务期）与 A2（提交 + 反馈）两阶段。
+- 服务期用学员级 `recording_services`（`id, student_id, name, start_at, end_at, note, created_by, created_at, updated_at`）手工登记；剩余天数与「已到期/≤7 天」由服务端按 UTC 计算，不写冗余状态列。
+- 录播提交用 `recording_submissions`（`student_id, guardian_id, title, note, file_ids JSON, status ∈ pending/reviewed/returned, feedback, score, reviewed_by, reviewed_at`）；家长端独立入口上传，教师端独立反馈队列，**不建任务、不写 `task_assignments`、不计入作业统计**（Q33）。
+- 反馈形态 = 评语 + 状态 + 可选评分（Q38），状态机 `pending → reviewed | returned`；打回后可重新提交为新记录。
+- **不做**：视频上传/转码/播放、课程商品与订单、支付/退款、自动排课；录播服务期不写 `lesson_ledger`，避免与按课时消费混账。
+
+**理由**：甲方真实诉求是「服务期可见 + 练习有人看」，而不是在微信小程序里做视频平台；把服务期与提交做成轻量工具，既能闭环，又不触碰类目与支付风险。服务期与课时分开记，也避免两种计费口径互相污染。
+
+**影响**：新增迁移 `000013`/`000015`；家长门户新增「录播提交」入口；教师工作台新增「录播反馈」磁贴；学员详情与课时台账增加录播分区；通知需要新增教师维度（见 TODO P1）。
+
+**回滚**：删除 `recording_services`/`recording_submissions` 两张表与对应路由/页面即可；`students`/`lesson_accounts` 不受影响，回滚不丢课时账。
+
+## ADR-034 学员主分组 + `student_tags` 多标签；年级统一枚举
+
+**背景**：`students.group_code` 是单选 4 值，一个学员只能属于班课/1 对 1/待转化/访客之一；甲方实际存在「既上班课又买录播」的学员，且筛选时希望课程类型与年级可以多选组合。`students.grade` 是自由文本，同一年级会出现「高一」「高一在读」等写法，筛选与统计无法稳定。
+
+**决定**：
+- 保留 `group_code` 作为**主分组**，新增 `student_tags`（`id, student_id, dimension, value, created_at`，`UNIQUE(student_id, dimension, value)`）承载补充标签：`dimension='course'` 值 `class/one_on_one/recording`，`dimension='custom'` 存自定义标签；年级继续用 `students.grade`，不重复进标签表。
+- 筛选口径：**同一维度内 OR，跨维度 AND**。课程类型多选 = `group_code IN (…) OR EXISTS(course 标签)`；年级多选 = `students.grade IN (…)`；两个维度之间 AND。这样「班课或录播 + 高二或高三」才符合直觉。
+- 年级统一枚举：`c1/c2/c3`（初一/初二/初三）、`g1/g2/g3`（高一/高二/高三）、`other`；`000013` 把存量中文年级映射为代码，无法识别的落 `other`（不保留原值，排查靠迁移日志）；Go 侧校验（MySQL 5.7 的 CHECK 不生效），Excel 导入做同一映射。
+- `tags` 旧 JSON 列保留兼容读取，新逻辑以 `student_tags` 为准；`GET /students` 增加 `groups`（多选）、`grades`（多选）、`tags`（自定义）参数，保留旧 `group` 单值参数。
+
+**理由**：把「主身份」与「补充标签」分开，旧数据与旧接口不需要大迁移；同维 OR、跨维 AND 是最不容易误筛的语义。年级枚举是筛选与看板统计的前置条件，越早统一成本越低。
+
+**影响**：迁移 `000013`；学员列表/建档/编辑页改造；资料可见性（ADR-036）与任务年级派生（ADR-035）都依赖年级代码；Excel 导入模板的年级列改为代码或中文映射。
+
+**回滚**：`000013` down 删除 `student_tags` 并把年级代码尽量还原为中文；服务端回滚后旧 `group` 参数仍可用，但多标签筛选消失。
+
+## ADR-035 任务显式 `course_type` + `task_grades`；预约周课表只读 + 抽屉
+
+**背景**：`tasks.type` 是作业形态（homework/correction/trial/checkin），不是课程类型；任务没有年级字段，`GET /tasks` 只有 status/q/page，前端「全部」列表无法按时间、年级、课程类型筛选。预约时段后端已支持 `from/to` 且 `slotDTO` 已带预约学员名与状态，但前端仍是平铺列表，老师看不到一周全貌。
+
+**决定**：
+- `tasks` 增加 `course_type varchar(16) NULL`（`class/one_on_one`；录播不建任务，故不含 recording）；发布时按受众学员的 `students.grade` 写 `task_grades(task_id, grade)`，用于列表筛选与详情展示。
+- `GET /api/v1/tasks` 增加 `from/to`（按 `due_at`，为空回退 `created_at`）、`course_type`、`grade`、`grades`；返回值补 `course_type` 与 `grades`。
+- 预约周课表：不新增表、不改 `slots` 结构；`GET /slots` 已有 `from/to`，`slotDTO` 补 `student_id/grade/guardian_name/attendance/consumed_at` 等详情字段；前端按周拉取，7 天分组 + 状态色，点击时段出只读抽屉。
+- 周课表**只读**：开放/取消时段仍走现有表单与接口，不做拖拽排课、不做点空格直接开放（Q36）。
+
+**理由**：课程类型显式存字段，统计与筛选才不受「受众里混了多个年级」影响；年级放从表避免 JSON 扫描。周课表后端能力已具备，前端补齐即可，成本最低。
+
+**影响**：迁移 `000014`；任务创建/发布/列表/详情与家长任务摘要；时段接口字段增加；教师端 tasks/slots 页面改造。
+
+**回滚**：`000014` down 删除 `tasks.course_type` 与 `task_grades`；服务端回滚后旧列表仍可用（只是没有新筛选）；周课表页面回滚到平铺列表。
+
+## ADR-036 资料 `material_audiences` 叠加矩阵；学情 `student_observations` + 作业实时汇总
+
+**背景**：资料可见性目前是「6 分类 × 4 分组」矩阵，门户按学员唯一的 `group_code` 命中，导致「学员只有 1 对 1 分组就只能看 1 对 1 资料」。甲方要求按标签/年级/学员多维可见。另一方面，学员详情只有 CRM 跟进，没有学情时间线与作业汇总，老师无法回答「这个孩子最近作业逾期没有、上次问题是什么」。
+
+**决定**：
+- 新增 `material_audiences`（`id, material_id, audience_type ∈ group/course/grade/student, audience_value, created_at`，`UNIQUE(material_id, audience_type, audience_value)`）：资料配置了 audience 时按 audience 命中（同一资料多条 audience 之间 OR），未配置时回退现有 `material_visibility` 矩阵。
+- 新增 `student_observations`（`id, student_id, observed_at, category ∈ study/homework/communication/other, content, visible_to_guardian tinyint, created_by, created_at, updated_at`）：老师手写学情时间线，默认仅老师可见，逐条勾选后家长可见；不做自动语义分析。
+- 作业汇总不建汇总表：按 `task_assignments/submissions` 实时聚合应交、已交、待批、逾期与近 20 次记录，避免双写不一致。
+- 家长门户只展示 `visible_to_guardian=1` 的学情；教师端学员详情新增「学情 / 作业汇总」两个 Tab。
+
+**理由**：矩阵保留可继续按分类批量配置，audience 解决个案与多维可见；学情是主观记录，必须由老师确认后才能给家长看，默认隐藏更安全。作业汇总是派生数据，实时算比维护汇总表更不容易错。
+
+**影响**：迁移 `000013`（`material_audiences`）与 `000015`（`student_observations`）；资料新建/编辑页、门户资料查询、学员详情页改造；通知与看板暂不接入学情。
+
+**回滚**：删除两张表与相关接口/页面；资料可见性回到纯矩阵，学员详情回到只有 CRM 跟进。
 
 
 
