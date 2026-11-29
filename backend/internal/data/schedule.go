@@ -28,7 +28,7 @@ type scheduleRow struct {
 	Course          string
 	TeacherID       sql.NullString
 	TeacherName     sql.NullString
-	Date            time.Time
+	Date            time.Time `gorm:"column:schedule_date"`
 	StartTime       string
 	EndTime         string
 	Room            string
@@ -122,9 +122,10 @@ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'active',?)`,
 
 // HasConflict 判断同一学员或老师在同一时段是否已有 active 课。
 func (r *scheduleRepo) HasConflict(ctx context.Context, excludeID, studentID, teacherID, date, start, end string) (bool, error) {
+	// 标准重叠判定：已有课开始 < 新课后结束，且已有课结束 > 新课开始。
 	q := `SELECT COUNT(*) FROM course_schedules
 WHERE status = 'active' AND schedule_date = ? AND start_time < ? AND end_time > ? AND (student_id = ?`
-	args := []any{date, start, end, studentID}
+	args := []any{date, end, start, studentID}
 	if teacherID != "" {
 		q += ` OR teacher_id = ?`
 		args = append(args, teacherID)
@@ -135,7 +136,7 @@ WHERE status = 'active' AND schedule_date = ? AND start_time < ? AND end_time > 
 		args = append(args, excludeID)
 	}
 	var count int
-	if err := r.db.WithContext(ctx).Raw(q, args...).Row().Scan(&count); err != nil {
+	if err := r.db.WithContext(ctx).Raw(q, args...).Scan(&count).Error; err != nil {
 		return false, err
 	}
 	return count > 0, nil
@@ -284,7 +285,14 @@ func (r *scheduleRepo) Update(ctx context.Context, id string, in biz.UpdateSched
 		return res.Error
 	}
 	if res.RowsAffected == 0 {
-		return biz.ErrScheduleNotFound
+		// MySQL 对“写入与原值相同”的 UPDATE 返回 0 行，不能据此判定不存在。
+		var exists int
+		if err := r.db.WithContext(ctx).Raw(`SELECT COUNT(*) FROM course_schedules WHERE id = ?`, id).Scan(&exists).Error; err != nil {
+			return err
+		}
+		if exists == 0 {
+			return biz.ErrScheduleNotFound
+		}
 	}
 	return nil
 }
