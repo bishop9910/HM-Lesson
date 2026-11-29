@@ -1,7 +1,7 @@
 # HM-Lesson 待办与路线图
 
 > **当前版本：v1.3.9**（第一版第 39 次发布）｜最后更新：2026-11-29
-> 代码基线：`main` @ `e5ba70e`（M5 资料库已提交）；M6/M7/M8/M9 已推送并在测试环境跑通；M10 主链路（2026-11-29）已提交，待迁移空库验证与真机走查
+> 代码基线：`main` @ `e5ba70e`（M5 资料库已提交）；M6/M7/M8/M9 已推送并在测试环境跑通；M10 主链路（2026-11-29）已提交并部署 v1.3.9，迁移已在线上库执行，线上冒烟通过（1 项 `student_name` 列冲突已修复，待重发）
 > 生产服务：微信云托管 `hm-lesson`（环境 `prod-d8gq8vzftc39caa5b`），MySQL 5.7.18 + COS，`HM_WX_CALL_MODE=cloud`
 > 规则：完成一项就勾选；不要在生产库造测试数据；代码/部署/权限约定见 [`AGENTS.md`](AGENTS.md)，上手先读 [`HANDOVER.md`](HANDOVER.md)。
 
@@ -90,7 +90,7 @@
 
 ## P0.5 甲方新需求迭代（2026-11-29，M10）
 
-> **状态：M10 主链路已实现（后端 + 小程序），待迁移空库验证与真机走查。** 落地规格见 [`docs/m10-implementation.md`](docs/m10-implementation.md)，需求拆解见 [`docs/requirements-2026-11-29-client-feedback.md`](docs/requirements-2026-11-29-client-feedback.md)。
+> **状态：M10 主链路已实现并部署 v1.3.9；线上冒烟覆盖健康检查、登录、标签/任务/时段筛选、学情/作业汇总、录播服务 CRUD、资料 audience（`scripts/dev/probe-m10.mjs`）。发现录播服务列表 `student_name` 为空（SQL 列名冲突），已修复待重发；迁移 000013–000015 已在线上库生效。** 落地规格见 [`docs/m10-implementation.md`](docs/m10-implementation.md)，需求拆解见 [`docs/requirements-2026-11-29-client-feedback.md`](docs/requirements-2026-11-29-client-feedback.md)。
 > **范围边界**：录播只做服务期 + 练习/笔记自主提交与教师反馈，不做视频托管/播放/售课、不接支付；录播不建任务（Q33）。迁移 `000013`–`000015` 与代码同步更新 data-model/HANDOVER。
 > **已验证**：`go build ./...`、`go vet ./...`、`go test ./...` 通过；`pnpm exec vue-tsc --noEmit` 通过；`pages.json` 结构校验通过。**未验证**：迁移未在 MySQL 5.7 空库执行；`pnpm build:mp-weixin` 在 DSH 沙箱报 `spawn EPERM`（非代码问题），需宿主/CI 重跑。
 

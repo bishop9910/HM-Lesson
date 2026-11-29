@@ -2,7 +2,7 @@
 
 > 先读 [`AGENTS.md`](AGENTS.md)、[`TODO.md`](TODO.md)，再读本文件。
 > 当前版本 **v1.3.9**（第一版第 39 次发布）；代码基线 `main` @ `e5ba70e`，M6/M7/M8/M9 已推送并在测试环境跑通；M10 主链路已提交（2026-11-29）。
-> 最后更新：2026-11-29（v1.3.9：M10 主链路已实现，待迁移验证）
+> 最后更新：2026-11-29（v1.3.9：M10 已部署，线上冒烟通过；录播服务 student_name 修复待重发）
 
 ---
 
@@ -43,7 +43,7 @@
 - **小程序 `scroll-view` 横向滚动**要给直接子节点绑确定宽度（控制台结果表就是这样修的）。
 - **原生 `<input>` 只给 padding 会裁字**：必须 `height: 88rpx; line-height: 88rpx; padding: 0 22rpx; box-sizing: border-box`；**flex 里放原生 `<button>` 会被压变形**，工具条统一用 `<view class="btn">` 磁贴（`flex:1; height:80rpx; line-height:80rpx; text-align:center; white-space:nowrap`）。
 
-### 0.4 甲方新需求（2026-11-29，M10 主链路已实现）
+### 0.4 甲方新需求（2026-11-29，M10 已部署 v1.3.9）
 
 > 甲方本轮 8 条反馈已拆成 [`docs/requirements-2026-11-29-client-feedback.md`](docs/requirements-2026-11-29-client-feedback.md)，Q29–Q38 已全部确认 A（2026-11-29），落地规格见 [`docs/m10-implementation.md`](docs/m10-implementation.md)。
 > 当前进度：后端 + 小程序页面已实现；`go build`/`go vet`/`go test ./internal/biz/...` 与 `vue-tsc --noEmit` 通过；**迁移 000013–000015 尚未在 MySQL 5.7 空库 up/down 验证**；录播通知、门户待反馈计数未做。

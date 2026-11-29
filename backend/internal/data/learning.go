@@ -42,7 +42,7 @@ func (r recordingServiceRow) toBiz() biz.RecordingService {
 func (r *learningRepo) ListServices(ctx context.Context, studentID string) ([]biz.RecordingService, error) {
 	var rows []recordingServiceRow
 	err := r.db.WithContext(ctx).Raw(`
-SELECT rs.id, rs.student_id, s.name, rs.name, rs.start_at, rs.end_at, rs.note, rs.created_by, rs.created_at, rs.updated_at
+SELECT rs.id, rs.student_id, s.name AS student_name, rs.name, rs.start_at, rs.end_at, rs.note, rs.created_by, rs.created_at, rs.updated_at
 FROM recording_services rs JOIN students s ON s.id = rs.student_id
 WHERE rs.student_id = ? ORDER BY rs.start_at DESC`, studentID).Scan(&rows).Error
 	if err != nil {
@@ -58,7 +58,7 @@ WHERE rs.student_id = ? ORDER BY rs.start_at DESC`, studentID).Scan(&rows).Error
 func (r *learningRepo) ListAllServices(ctx context.Context) ([]biz.RecordingService, error) {
 	var rows []recordingServiceRow
 	err := r.db.WithContext(ctx).Raw(`
-SELECT rs.id, rs.student_id, s.name, rs.name, rs.start_at, rs.end_at, rs.note, rs.created_by, rs.created_at, rs.updated_at
+SELECT rs.id, rs.student_id, s.name AS student_name, rs.name, rs.start_at, rs.end_at, rs.note, rs.created_by, rs.created_at, rs.updated_at
 FROM recording_services rs
 JOIN students s ON s.id = rs.student_id AND s.archived_at IS NULL
 ORDER BY rs.end_at ASC, s.name ASC LIMIT 500`).Scan(&rows).Error
