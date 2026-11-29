@@ -136,6 +136,23 @@ async function submit(): Promise<void> {
   }
 }
 
+async function removeSubmission(item: Submission): Promise<void> {
+  const res = await uni.showModal({
+    title: "删除提交",
+    content: `删除「${item.title}」？删除后老师将看不到这份练习。`,
+    confirmText: "删除",
+    confirmColor: "#b3261e",
+  });
+  if (!res.confirm) return;
+  try {
+    await request(`/api/v1/portal/recording-submissions/${item.id}`, "DELETE", undefined, "guardian");
+    uni.showToast({ title: "已删除", icon: "success" });
+    await load();
+  } catch (err) {
+    uni.showToast({ title: err instanceof ApiError ? err.message : "删除失败", icon: "none" });
+  }
+}
+
 onShow(async () => {
   await loadHome();
   await load();
@@ -174,6 +191,9 @@ onShow(async () => {
       <text v-if="item.note" class="note">{{ item.note }}</text>
       <view v-if="item.file_ids.length" class="thumbs">
         <image v-for="f in item.file_ids.slice(0, 6)" :key="f" :src="f" class="thumb" mode="aspectFill" />
+      </view>
+      <view v-if="item.status === 'pending'" class="card-actions">
+        <text class="link danger" @tap="removeSubmission(item)">删除</text>
       </view>
       <view v-if="item.status !== 'pending'" class="feedback">
         <text class="fb-label">老师反馈</text>
@@ -220,6 +240,9 @@ onShow(async () => {
 .badge.reviewed { background: #ccfbf1; color: #115e59; }
 .badge.returned { background: #fee2e2; color: #991b1b; }
 .meta { display: block; color: $hm-muted; font-size: 22rpx; margin-top: 8rpx; }
+.card-actions { display: flex; justify-content: flex-end; margin-top: 10rpx; }
+.link { font-size: 24rpx; color: $hm-primary; }
+.link.danger { color: #b3261e; }
 .note { display: block; color: $hm-text; font-size: 24rpx; margin-top: 8rpx; }
 .thumbs { display: flex; flex-wrap: wrap; gap: 10rpx; margin-top: 12rpx; }
 .thumb { width: 120rpx; height: 120rpx; border-radius: 10rpx; background: #e2e8f0; }

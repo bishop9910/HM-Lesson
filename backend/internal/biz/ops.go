@@ -4,9 +4,10 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 )
 
-// 内部系统账号（staff.hidden）专用的运维能力：操作记录、权限视图、只读查询控制台。
+// 内部系统账号（staff.hidden）专用的运维能力：操作记录、权限视图、SQL 控制台。
 //
 // 这些能力只对内网调试与排障使用，不面向业务角色开放。
 
@@ -14,7 +15,7 @@ import (
 var ErrSystemOnly = errors.New("只有内部系统账号可以使用该功能")
 
 // ErrInvalidQuery 表示控制台语句不在允许范围内。
-var ErrInvalidQuery = errors.New("只允许执行只读查询（SELECT / SHOW / DESCRIBE / EXPLAIN），且单条语句")
+var ErrInvalidQuery = errors.New("只允许单条 SELECT / SHOW / DESCRIBE / EXPLAIN / INSERT / UPDATE / DELETE；UPDATE/DELETE 必须带 WHERE，禁止 DDL、schema_migrations 与 mysql 库")
 
 // ErrQueryTooLong 表示控制台语句过长。
 var ErrQueryTooLong = errors.New("语句过长，请精简到 4000 字符以内")
@@ -54,10 +55,12 @@ type StaffPermission struct {
 	Caveats   []string
 }
 
-// ConsoleResult 是只读查询的结果集。
+// ConsoleResult 是控制台的执行结果：查询返回列与行，写操作返回影响行数。
 type ConsoleResult struct {
 	Columns      []string
 	Rows         [][]string
+	AffectedRows int64
+	IsWrite      bool
 	ElapsedMilli int64
 	Truncated    bool
 }
@@ -67,6 +70,7 @@ type OpsRepo interface {
 	ListAudit(ctx context.Context, action string, limit int) ([]AuditEntry, error)
 	ListStaffPermissions(ctx context.Context) ([]StaffPermission, error)
 	QueryReadOnly(ctx context.Context, sql string, maxRows int) ([]string, [][]string, bool, error)
+	ExecWrite(ctx context.Context, sql string) (int64, error)
 	RecordAudit(ctx context.Context, entry AuditEntry) error
 }
 
@@ -135,7 +139,8 @@ func (uc *OpsUsecase) Record(
 	})
 }
 
-// Query 执行只读查询；语句先做白名单与单语句校验。
+// Query 执行控制台语句：查询返回结果集，写操作返回影响行数。
+// 语句先做白名单、单语句与写操作安全校验。
 func (uc *OpsUsecase) Query(ctx context.Context, raw string) (*ConsoleResult, error) {
 	stmt := strings.TrimSpace(raw)
 	stmt = strings.TrimSuffix(stmt, ";")
@@ -150,19 +155,56 @@ func (uc *OpsUsecase) Query(ctx context.Context, raw string) (*ConsoleResult, er
 		return nil, ErrInvalidQuery
 	}
 	upper := strings.ToUpper(stmt)
-	allowed := false
-	for _, prefix := range []string{"SELECT ", "SELECT\n", "SHOW ", "DESCRIBE ", "DESC ", "EXPLAIN "} {
-		if strings.HasPrefix(upper, prefix) {
-			allowed = true
+	// 把换行/制表符等空白压成单空格，避免 "UPDATE t\nSET ...\nWHERE id=1" 这类
+	// 正常排版的语句因为匹配不到 " WHERE " 被误拒。
+	flat := strings.Join(strings.Fields(upper), " ")
+	read := false
+	for _, prefix := range []string{"SELECT", "SHOW", "DESCRIBE", "DESC", "EXPLAIN"} {
+		if flat == prefix || strings.HasPrefix(flat, prefix+" ") {
+			read = true
 			break
 		}
 	}
-	if !allowed {
+	write := flat == "INSERT" || strings.HasPrefix(flat, "INSERT ") ||
+		flat == "UPDATE" || strings.HasPrefix(flat, "UPDATE ") ||
+		flat == "DELETE" || strings.HasPrefix(flat, "DELETE ")
+	if !read && !write {
 		return nil, ErrInvalidQuery
+	}
+	if write {
+		// 控制台只做数据增删改，不承担 DDL；迁移仍必须走 migrations。
+		if strings.Contains(flat, "SCHEMA_MIGRATIONS") || strings.Contains(flat, "MYSQL.") {
+			return nil, ErrInvalidQuery
+		}
+		if (strings.HasPrefix(flat, "UPDATE ") || strings.HasPrefix(flat, "DELETE ")) &&
+			!strings.Contains(" "+flat+" ", " WHERE ") {
+			return nil, ErrInvalidQuery
+		}
+	}
+	// 防止用 SELECT 写服务器文件。
+	if strings.Contains(flat, "INTO OUTFILE") || strings.Contains(flat, "INTO DUMPFILE") ||
+		strings.Contains(flat, "LOAD_FILE(") {
+		return nil, ErrInvalidQuery
+	}
+
+	start := time.Now()
+	if write {
+		affected, err := uc.repo.ExecWrite(ctx, stmt)
+		if err != nil {
+			return nil, err
+		}
+		return &ConsoleResult{
+			AffectedRows: affected,
+			IsWrite:      true,
+			ElapsedMilli: time.Since(start).Milliseconds(),
+		}, nil
 	}
 	columns, rows, truncated, err := uc.repo.QueryReadOnly(ctx, stmt, ConsoleMaxRows)
 	if err != nil {
 		return nil, err
 	}
-	return &ConsoleResult{Columns: columns, Rows: rows, Truncated: truncated}, nil
+	return &ConsoleResult{
+		Columns: columns, Rows: rows, Truncated: truncated,
+		ElapsedMilli: time.Since(start).Milliseconds(),
+	}, nil
 }

@@ -29,10 +29,13 @@ interface PermissionRow {
 }
 
 interface QueryResult {
-  columns: string[];
-  rows: string[][];
-  truncated: boolean;
-  max_rows: number;
+  is_write: boolean;
+  affected_rows?: number;
+  elapsed_ms?: number;
+  columns?: string[];
+  rows?: string[][];
+  truncated?: boolean;
+  max_rows?: number;
 }
 
 const session = useSessionStore();
@@ -49,7 +52,7 @@ const queryError = ref("");
 const result = ref<QueryResult | null>(null);
 
 const COLUMN_WIDTH = 220;
-const tableWidth = computed(() => `${Math.max(1, result.value?.columns.length ?? 1) * COLUMN_WIDTH}rpx`);
+const tableWidth = computed(() => `${Math.max(1, result.value?.columns?.length ?? 1) * COLUMN_WIDTH}rpx`);
 
 const roleLabels: Record<string, string> = { owner: "负责人", assistant: "助教" };
 const statusLabels: Record<string, string> = { active: "生效", disabled: "停用" };
@@ -91,10 +94,26 @@ function shortTime(iso: string): string {
   return iso.slice(5, 16).replace("T", " ");
 }
 
+async function confirmWrite(): Promise<boolean> {
+  return new Promise((resolve) => {
+    uni.showModal({
+      title: "确认执行写操作",
+      content: "该语句会直接修改数据库并记入操作记录，是否继续？",
+      confirmText: "执行",
+      confirmColor: "#b3261e",
+      success: (res) => resolve(Boolean(res.confirm)),
+      fail: () => resolve(false),
+    });
+  });
+}
+
 async function runQuery(): Promise<void> {
   const stmt = sqlText.value.trim();
   if (!stmt) {
-    queryError.value = "请输入要执行的查询";
+    queryError.value = "请输入要执行的 SQL";
+    return;
+  }
+  if (/^\s*(insert|update|delete)\b/i.test(stmt) && !(await confirmWrite())) {
     return;
   }
   querying.value = true;
@@ -133,7 +152,7 @@ onShow(() => {
 <template>
   <view class="page">
     <text class="title">系统维护</text>
-    <text class="subtitle">操作记录、权限视图与只读查询；仅内部系统账号可用。</text>
+    <text class="subtitle">操作记录、权限视图与 SQL 控制台；仅内部系统账号可用。</text>
 
     <view class="tabs">
       <view class="tab" :class="{ active: tab === 'audit' }" @click="switchTab('audit')">操作记录</view>
@@ -186,20 +205,28 @@ onShow(() => {
         <textarea
           v-model="sqlText"
           class="editor"
-          placeholder="只读查询：SELECT / SHOW / DESCRIBE / EXPLAIN，单条语句，最多返回 200 行"
+          placeholder="SELECT / SHOW / DESCRIBE / EXPLAIN / INSERT / UPDATE / DELETE；单条语句，UPDATE/DELETE 必须带 WHERE，禁止 DDL"
           :maxlength="4000"
         />
         <view class="console-actions">
           <button class="ghost" @click="useSample">填入示例</button>
           <button class="primary" :loading="querying" :disabled="querying" @click="runQuery">执行</button>
         </view>
+        <text class="hint-line">写操作直接落库并记入操作记录；UPDATE/DELETE 缺少 WHERE 会被拒绝。</text>
       </view>
 
       <view v-if="queryError" class="error">{{ queryError }}</view>
 
-      <view v-if="result" class="result">
+      <view v-if="result && result.is_write" class="result">
         <text class="meta">
-          {{ result.rows.length }} 行<text v-if="result.truncated">（已截断，最多 {{ result.max_rows }} 行）</text>
+          执行成功，影响 {{ result.affected_rows ?? 0 }} 行
+          <text v-if="result.elapsed_ms !== undefined">（{{ result.elapsed_ms }} ms）</text>
+        </text>
+      </view>
+
+      <view v-else-if="result" class="result">
+        <text class="meta">
+          {{ result.rows?.length ?? 0 }} 行<text v-if="result.truncated">（已截断，最多 {{ result.max_rows }} 行）</text>
         </text>
         <scroll-view class="table-view" scroll-x>
           <view class="table" :style="{ width: tableWidth }">

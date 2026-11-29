@@ -116,12 +116,12 @@ func (s *Server) SystemPermissions(ctx khttp.Context) error {
 	return ctx.JSON(http.StatusOK, map[string]any{"items": out})
 }
 
-// systemQueryRequest 是只读控制台的请求体。
+// systemQueryRequest 是 SQL 控制台的请求体。
 type systemQueryRequest struct {
 	SQL string `json:"sql"`
 }
 
-// SystemQuery 执行只读 SQL（仅系统账号，最多 200 行、8 秒超时）。
+// SystemQuery 执行控制台 SQL（仅系统账号）：查询最多 200 行，写操作返回影响行数，8 秒超时。
 func (s *Server) SystemQuery(ctx khttp.Context) error {
 	if s.ops == nil {
 		return fail(ctx, http.StatusServiceUnavailable, "OPS_DISABLED", "运维接口未启用")
@@ -138,7 +138,8 @@ func (s *Server) SystemQuery(ctx khttp.Context) error {
 	if err != nil {
 		switch {
 		case errors.Is(err, biz.ErrInvalidQuery):
-			return fail(ctx, http.StatusBadRequest, "INVALID_QUERY", "只允许执行只读查询（SELECT / SHOW / DESCRIBE / EXPLAIN），且单条语句")
+			return fail(ctx, http.StatusBadRequest, "INVALID_QUERY",
+				"只允许单条 SELECT / SHOW / DESCRIBE / EXPLAIN / INSERT / UPDATE / DELETE；UPDATE/DELETE 必须带 WHERE，禁止 DDL、schema_migrations 与 mysql 库")
 		case errors.Is(err, biz.ErrQueryTooLong):
 			return fail(ctx, http.StatusBadRequest, "INVALID_QUERY", "语句过长，请精简到 4000 字符以内")
 		default:
@@ -146,16 +147,31 @@ func (s *Server) SystemQuery(ctx khttp.Context) error {
 			return fail(ctx, http.StatusBadRequest, "QUERY_FAILED", err.Error())
 		}
 	}
+	if result.IsWrite {
+		summary := req.SQL
+		if len([]rune(summary)) > 500 {
+			summary = string([]rune(summary)[:500])
+		}
+		s.ops.Record(ctx, actor, "system.sql.write", "sql", "", summary)
+		return ctx.JSON(http.StatusOK, map[string]any{
+			"actor":         actor.Phone,
+			"is_write":      true,
+			"affected_rows": result.AffectedRows,
+			"elapsed_ms":    result.ElapsedMilli,
+		})
+	}
 	rows := result.Rows
 	if rows == nil {
 		rows = [][]string{}
 	}
 	return ctx.JSON(http.StatusOK, map[string]any{
-		"actor":     actor.Phone,
-		"columns":   result.Columns,
-		"rows":      rows,
-		"truncated": result.Truncated,
-		"max_rows":  biz.ConsoleMaxRows,
+		"actor":      actor.Phone,
+		"is_write":   false,
+		"columns":    result.Columns,
+		"rows":       rows,
+		"truncated":  result.Truncated,
+		"max_rows":   biz.ConsoleMaxRows,
+		"elapsed_ms": result.ElapsedMilli,
 	})
 }
 

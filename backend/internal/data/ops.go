@@ -125,6 +125,18 @@ func nullSummary(raw string) any {
 	return raw
 }
 
+// ExecWrite 执行 INSERT/UPDATE/DELETE 并返回影响行数。
+func (r *OpsRepo) ExecWrite(ctx context.Context, statement string) (int64, error) {
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+
+	result := r.db.WithContext(ctx).Exec(statement)
+	if result.Error != nil {
+		return 0, result.Error
+	}
+	return result.RowsAffected, nil
+}
+
 // QueryReadOnly 执行只读语句并返回列名与行数据。
 func (r *OpsRepo) QueryReadOnly(
 	ctx context.Context, statement string, maxRows int,

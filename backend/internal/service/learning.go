@@ -264,8 +264,21 @@ func (s *Server) ReviewRecordingSubmission(ctx khttp.Context) error {
 	return ctx.JSON(http.StatusOK, map[string]any{"submission": toRecordingSubmissionDTO(*updated)})
 }
 
-func (s *Server) PortalRecordingSubmissions(ctx khttp.Context) error {
-	gid, err := s.requireGuardian(ctx)
+// DeleteRecordingSubmission 教师端删除提交（含已反馈记录），用于清理误交/测试数据。
+func (s *Server) DeleteRecordingSubmission(ctx khttp.Context) error {
+	actor, err := s.requireStaff(ctx, false)
+	if err != nil {
+		return err
+	}
+	id := ctx.Vars().Get("id")
+	if err := s.learning.DeleteSubmissionByStaff(ctx, id); err != nil {
+		return mapLearningError(ctx, err)
+	}
+	s.ops.Record(ctx, actor, "recording.submission.delete", "recording_submission", id, "")
+	return ctx.JSON(http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) PortalRecordingSubmissions(ctx khttp.Context) error {	gid, err := s.requireGuardian(ctx)
 	if err != nil {
 		return err
 	}
@@ -283,6 +296,18 @@ func (s *Server) PortalRecordingSubmissions(ctx khttp.Context) error {
 		out = append(out, toRecordingSubmissionDTO(it))
 	}
 	return ctx.JSON(http.StatusOK, map[string]any{"items": out, "total": total})
+}
+
+// PortalDeleteRecordingSubmission 家长撤回自己的待反馈提交；已反馈/已打回会返回 409。
+func (s *Server) PortalDeleteRecordingSubmission(ctx khttp.Context) error {
+	gid, err := s.requireGuardian(ctx)
+	if err != nil {
+		return err
+	}
+	if err := s.learning.DeleteSubmissionByGuardian(ctx, ctx.Vars().Get("id"), gid); err != nil {
+		return mapLearningError(ctx, err)
+	}
+	return ctx.JSON(http.StatusOK, map[string]any{"ok": true})
 }
 
 type portalSubmissionRequest struct {
@@ -466,6 +491,8 @@ func mapLearningError(ctx khttp.Context, err error) error {
 		return fail(ctx, http.StatusNotFound, "RECORDING_SERVICE_NOT_FOUND", "录播服务期不存在")
 	case errors.Is(err, biz.ErrRecordingSubmissionNotFound):
 		return fail(ctx, http.StatusNotFound, "RECORDING_SUBMISSION_NOT_FOUND", "提交不存在")
+	case errors.Is(err, biz.ErrRecordingSubmissionLocked):
+		return fail(ctx, http.StatusConflict, "RECORDING_SUBMISSION_LOCKED", "已反馈的提交不能删除，如需删除请联系老师")
 	case errors.Is(err, biz.ErrObservationNotFound):
 		return fail(ctx, http.StatusNotFound, "OBSERVATION_NOT_FOUND", "学情记录不存在")
 	default:

@@ -263,8 +263,42 @@ WHERE id = ?`, status, feedback, scoreArg, reviewerID, now, id)
 	return &s, nil
 }
 
-type observationRow struct {
-	ID                string
+// DeleteSubmission 删除提交：教师端不限定归属与状态；家长端只能删自己的待反馈提交。
+func (r *learningRepo) DeleteSubmission(ctx context.Context, id, guardianID string, onlyPending bool) error {
+	if guardianID != "" {
+		var status string
+		if err := r.db.WithContext(ctx).Raw(
+			`SELECT status FROM recording_submissions WHERE id = ? AND guardian_id = ?`, id, guardianID,
+		).Scan(&status).Error; err != nil {
+			return err
+		}
+		if status == "" {
+			return biz.ErrRecordingSubmissionNotFound
+		}
+		if onlyPending && status != "pending" {
+			return biz.ErrRecordingSubmissionLocked
+		}
+		res := r.db.WithContext(ctx).Exec(
+			`DELETE FROM recording_submissions WHERE id = ? AND guardian_id = ?`, id, guardianID)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return biz.ErrRecordingSubmissionNotFound
+		}
+		return nil
+	}
+	res := r.db.WithContext(ctx).Exec(`DELETE FROM recording_submissions WHERE id = ?`, id)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return biz.ErrRecordingSubmissionNotFound
+	}
+	return nil
+}
+
+type observationRow struct {	ID                string
 	StudentID         string
 	ObservedAt        time.Time
 	Category          string

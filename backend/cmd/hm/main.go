@@ -126,6 +126,7 @@ func main() {
 	router.GET("/api/v1/recording-services", authSrv.ListAllRecordingServices)
 	router.GET("/api/v1/recording-submissions", authSrv.ListRecordingSubmissions)
 	router.PATCH("/api/v1/recording-submissions/{id}/review", authSrv.ReviewRecordingSubmission)
+	router.DELETE("/api/v1/recording-submissions/{id}", authSrv.DeleteRecordingSubmission)
 	router.GET("/api/v1/portal/tasks", authSrv.PortalTasks)
 	router.GET("/api/v1/portal/tasks/{id}", authSrv.PortalTask)
 	router.POST("/api/v1/portal/tasks/{id}/submit", authSrv.PortalSubmit)
@@ -134,6 +135,7 @@ func main() {
 	router.GET("/api/v1/portal/recording-services", authSrv.PortalRecordingServices)
 	router.GET("/api/v1/portal/recording-submissions", authSrv.PortalRecordingSubmissions)
 	router.POST("/api/v1/portal/recording-submissions", authSrv.PortalCreateRecordingSubmission)
+	router.DELETE("/api/v1/portal/recording-submissions/{id}", authSrv.PortalDeleteRecordingSubmission)
 
 	// M3 增强：微信订阅消息（一次性订阅授权 + 进程内投递）。
 	router.GET("/api/v1/portal/subscriptions", authSrv.PortalSubscriptions)

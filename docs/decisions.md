@@ -38,6 +38,8 @@
 | ADR-034 | 学员主分组 + `student_tags` 多标签；年级统一枚举并迁移存量 | 已采纳（Q30/Q31，2026-11-29） |
 | ADR-035 | 任务显式 `course_type` + `task_grades`；预约周课表只读 + 抽屉 | 已采纳（Q32/Q36，2026-11-29） |
 | ADR-036 | 资料 `material_audiences` 叠加矩阵；学情用 `student_observations` + 作业实时汇总 | 已采纳（Q34/Q35，2026-11-29） |
+| ADR-037 | system SQL 控制台从只读扩展为受限增删改查（无 DDL、UPDATE/DELETE 必须 WHERE、写操作记审计） | 已采纳（2026-11-29 用户要求） |
+| ADR-038 | 录播提交删除：家长只能删自己的待反馈提交，教师可删任意提交（含已反馈），硬删除 | 已采纳（2026-11-29 用户要求） |
 
 ---
 
@@ -598,6 +600,43 @@
 **影响**：迁移 `000013`（`material_audiences`）与 `000015`（`student_observations`）；资料新建/编辑页、门户资料查询、学员详情页改造；通知与看板暂不接入学情。
 
 **回滚**：删除两张表与相关接口/页面；资料可见性回到纯矩阵，学员详情回到只有 CRM 跟进。
+
+## ADR-037 system SQL 控制台扩展为受限增删改查
+
+**背景**：`system` 内部账号原有一个只读 SQL 控制台（ADR 记录为「只读查询控制台」），只能 SELECT/SHOW/DESCRIBE/EXPLAIN。2026-11-29 用户明确要求「让我能执行增删改查而不是只能执行查」，用于清理测试数据、修脏数据与临时运维；但小程序端直接开放任意 SQL 等于把数据库写权限交给客户端，必须有边界。
+
+**决定**：
+- 保留单语句、≤4000 字符、8 秒超时的限制；读操作仍最多返回 200 行。
+- 允许 `SELECT / SHOW / DESCRIBE / DESC / EXPLAIN / INSERT / UPDATE / DELETE`；拒绝 DDL（CREATE/ALTER/DROP/TRUNCATE 等）。
+- 写操作额外约束：`UPDATE/DELETE` 必须包含 ` WHERE `；禁止访问 `schema_migrations` 与 `mysql.` 库；所有语句拒绝 `INTO OUTFILE`、`INTO DUMPFILE`、`LOAD_FILE(`。
+- 写操作通过 `OpsRepo.ExecWrite` 执行，返回影响行数；service 层写审计 `system.sql.write`（SQL 截断 500 字），前端显示「执行成功，影响 N 行」。
+- 前端 `pkg-teacher/pages/system/index.vue` 的输入提示、结果渲染与空态文案同步；写操作提示「直接落库并记入操作记录」。
+
+**理由**：用户需要的是可运维的写入口，而不是任意脚本执行；用「单语句 + 前缀白名单 + WHERE 强制 + 系统库/文件导出封禁 + 审计」把风险压到可控范围。仍然只有 `staff.hidden=1` 的 system 账号可调用（`requireSystem`），普通 owner/assistant 不可用。
+
+**影响**：`biz/ops.go`、`data/ops.go`、`service/ops.go` 与 `biz/ops_test.go`；小程序 system 页面；HANDOVER 接口说明与 TODO 验收项。无迁移。
+
+**回滚**：`Query` 恢复为只读分支、删除 `ExecWrite` 与审计分支、前端恢复只读提示；已执行的写操作不可自动回滚，靠备份/审计记录人工处理。
+
+**遗留**：不做多语句、事务脚本、DDL 与备份恢复；批量危险操作仍需人工确认。
+
+## ADR-038 录播提交删除：家长仅待反馈、教师可删任意
+
+**背景**：录播提交上线后只能新增和反馈，测试数据与误交无法清理；用户要求「家长提交 + 教师反馈都增加删除接口」。
+
+**决定**：
+- 新增 `DELETE /api/v1/portal/recording-submissions/{id}`：家长只能删除**自己**的提交，且仅限 `status='pending'`；已反馈/已打回返回 409 `RECORDING_SUBMISSION_LOCKED`。
+- 新增 `DELETE /api/v1/recording-submissions/{id}`：staff（owner/assistant）可删除任意提交，包括已反馈记录，用于清理误交与测试数据。
+- 硬删除数据库行，不做软删除；不校验/删除对象存储里的附件 fileID（后续由存储生命周期清理）。
+- 家长删除自己的待反馈提交不写审计（与任务提交一致）；教师删除写审计 `recording.submission.delete`。
+
+**理由**：家长在老师反馈前撤回是合理操作；已反馈后删除会抹掉教学记录，应走老师。教师需要能清测试数据。硬删除避免再引入 `deleted_at` 与所有查询过滤，成本最低。
+
+**影响**：`biz/learning.go`（`DeleteSubmissionByStaff`/`DeleteSubmissionByGuardian`）、`data/learning.go`（`DeleteSubmission`）、`service/learning.go` 两个 handler 与错误映射、`cmd/hm/main.go` 两条路由；门户录播页与教师反馈队列各加删除按钮。无迁移。
+
+**回滚**：删除两条路由与前端按钮即可；已删除行不可恢复，需备份。
+
+**遗留**：附件对象不做级联删除；不提供批量删除。
 
 
 

@@ -20,14 +20,25 @@ func TestRequireSystem(t *testing.T) {
 
 type stubOpsRepo struct {
 	OpsRepo
-	lastSQL string
+	lastSQL    string
+	lastWrite  bool
+	writes     int
+	readResult [][]string
 }
 
 func (s *stubOpsRepo) QueryReadOnly(
 	_ context.Context, statement string, _ int,
 ) ([]string, [][]string, bool, error) {
 	s.lastSQL = statement
+	s.lastWrite = false
 	return []string{"id"}, [][]string{{"1"}}, false, nil
+}
+
+func (s *stubOpsRepo) ExecWrite(_ context.Context, statement string) (int64, error) {
+	s.lastSQL = statement
+	s.lastWrite = true
+	s.writes++
+	return 1, nil
 }
 
 func TestOpsQueryValidation(t *testing.T) {
@@ -42,8 +53,17 @@ func TestOpsQueryValidation(t *testing.T) {
 	}{
 		{"空语句", "   ", false},
 		{"多条语句", "SELECT 1; DROP TABLE staff", false},
-		{"写操作", "UPDATE staff SET name = 'x'", false},
-		{"删除", "DELETE FROM staff", false},
+		{"DDL", "DROP TABLE staff", false},
+		{"TRUNCATE", "TRUNCATE TABLE staff", false},
+		{"UPDATE 缺 WHERE", "UPDATE staff SET name = 'x'", false},
+		{"DELETE 缺 WHERE", "DELETE FROM staff", false},
+		{"UPDATE 带 WHERE", "UPDATE staff SET name = 'x' WHERE id = '1'", true},
+		{"UPDATE 换行 WHERE", "UPDATE staff\nSET name = 'x'\nWHERE id = '1'", true},
+		{"DELETE 带 WHERE", "DELETE FROM staff WHERE id = '1'", true},
+		{"INSERT", "INSERT INTO students (id, name) VALUES ('1', 'x')", true},
+		{"改迁移表", "DELETE FROM schema_migrations WHERE version = 1", false},
+		{"mysql 库", "DELETE FROM mysql.user WHERE user = 'x'", false},
+		{"SELECT INTO OUTFILE", "SELECT 1 INTO OUTFILE '/tmp/x'", false},
 		{"select 正常", "SELECT id FROM staff LIMIT 1", true},
 		{"select 小写", "select id from staff", true},
 		{"show", "SHOW TABLES", true},
@@ -58,7 +78,16 @@ func TestOpsQueryValidation(t *testing.T) {
 				if err != nil {
 					t.Fatalf("期望通过，实际报错：%v", err)
 				}
-				if result == nil || len(result.Columns) == 0 {
+				if result == nil {
+					t.Fatal("期望返回结果")
+				}
+				if tc.name == "UPDATE 带 WHERE" || tc.name == "UPDATE 换行 WHERE" || tc.name == "DELETE 带 WHERE" || tc.name == "INSERT" {
+					if !result.IsWrite || result.AffectedRows != 1 {
+						t.Fatalf("写操作应返回影响行数，实际 %#v", result)
+					}
+					return
+				}
+				if len(result.Columns) == 0 {
 					t.Fatal("期望返回列信息")
 				}
 				return
@@ -67,6 +96,9 @@ func TestOpsQueryValidation(t *testing.T) {
 				t.Fatal("期望被拒绝，实际通过")
 			}
 		})
+	}
+	if repo.writes != 4 {
+		t.Fatalf("期望执行 4 次写操作，实际 %d", repo.writes)
 	}
 }
 

@@ -182,8 +182,10 @@ CREATE TABLE student_observations (
 | --- | --- | --- | --- |
 | GET | `/api/v1/recording-submissions?status=&student_id=` | staff | 教师反馈队列 |
 | POST | `/api/v1/recording-submissions/{id}/review` | staff | `{status, feedback, score}`；reviewed/returned 二选一 |
+| DELETE | `/api/v1/recording-submissions/{id}` | staff | 删除提交（含已反馈记录），用于清理误交/测试数据 |
 | GET | `/api/v1/portal/recording-submissions` | guardian | 只看自己孩子的提交 |
 | POST | `/api/v1/portal/recording-submissions` | guardian | `{student_id,title,note,file_ids}`，必须校验 guardian→student |
+| DELETE | `/api/v1/portal/recording-submissions/{id}` | guardian | 只能删自己的待反馈提交；已反馈返回 409 |
 | GET | `/api/v1/students/{id}/observations` | staff | 学情时间线 |
 | POST/PATCH/DELETE | `/api/v1/students/{id}/observations…` | owner | 写学情；`visible_to_guardian` 控制家长可见 |
 | GET | `/api/v1/portal/students/{id}/observations` | guardian | 只返回 `visible_to_guardian=1` |

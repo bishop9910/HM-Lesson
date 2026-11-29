@@ -10,6 +10,7 @@ import (
 var (
 	ErrRecordingServiceNotFound = errors.New("录播服务期不存在")
 	ErrRecordingSubmissionNotFound = errors.New("录播提交不存在")
+	ErrRecordingSubmissionLocked = errors.New("已反馈的提交不能删除")
 	ErrObservationNotFound = errors.New("学情记录不存在")
 	ErrInvalidLearning = errors.New("学习档案参数不合法")
 	ErrLearningForbidden = errors.New("无权访问该学员的学习档案")
@@ -126,6 +127,7 @@ type LearningRepo interface {
 	ListSubmissions(ctx context.Context, f SubmissionFilter) ([]RecordingSubmission, int, error)
 	CreateSubmission(ctx context.Context, s *RecordingSubmission) error
 	ReviewSubmission(ctx context.Context, id, reviewerID, status, feedback string, score *int) (*RecordingSubmission, error)
+	DeleteSubmission(ctx context.Context, id, guardianID string, onlyPending bool) error
 
 	ListObservations(ctx context.Context, studentID string, includePrivate bool) ([]Observation, error)
 	CreateObservation(ctx context.Context, o *Observation) error
@@ -244,8 +246,23 @@ func (uc *LearningUsecase) ReviewSubmission(ctx context.Context, id, reviewerID,
 	return uc.repo.ReviewSubmission(ctx, id, reviewerID, status, feedback, score)
 }
 
-func (uc *LearningUsecase) ListObservations(ctx context.Context, studentID string, includePrivate bool) ([]Observation, error) {
-	return uc.repo.ListObservations(ctx, studentID, includePrivate)
+// DeleteSubmissionByStaff 教师端删除提交（含已反馈记录），用于清理误交/测试数据。
+func (uc *LearningUsecase) DeleteSubmissionByStaff(ctx context.Context, id string) error {
+	if strings.TrimSpace(id) == "" {
+		return ErrInvalidLearning
+	}
+	return uc.repo.DeleteSubmission(ctx, id, "", false)
+}
+
+// DeleteSubmissionByGuardian 家长撤回自己的提交；已反馈/已打回的提交不允许删除。
+func (uc *LearningUsecase) DeleteSubmissionByGuardian(ctx context.Context, id, guardianID string) error {
+	if strings.TrimSpace(id) == "" || strings.TrimSpace(guardianID) == "" {
+		return ErrInvalidLearning
+	}
+	return uc.repo.DeleteSubmission(ctx, id, guardianID, true)
+}
+
+func (uc *LearningUsecase) ListObservations(ctx context.Context, studentID string, includePrivate bool) ([]Observation, error) {	return uc.repo.ListObservations(ctx, studentID, includePrivate)
 }
 
 func (uc *LearningUsecase) CreateObservation(ctx context.Context, studentID, category, content string, observedAt time.Time, visible bool, actorID string) (*Observation, error) {

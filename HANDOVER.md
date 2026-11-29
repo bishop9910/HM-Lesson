@@ -288,7 +288,7 @@ GET      /api/v1/dashboard/board                # ?from=&to=，60 秒进程内�
 
 GET      /api/v1/system/audit                   # 仅 system（staff.hidden）
 GET      /api/v1/system/permissions
-POST     /api/v1/system/query                   # 只读 SQL，单语句 ≤4000 字符、≤200 行、8s
+POST     /api/v1/system/query                   # SQL 控制台：SELECT/SHOW/DESC/EXPLAIN + INSERT/UPDATE/DELETE；单语句 ≤4000 字符、≤200 行、8s；UPDATE/DELETE 必须 WHERE，禁 DDL/schema_migrations/mysql/文件导出
 
 POST     /api/v1/students/batch-delete          # {ids,force}，单次 ≤50
 POST     /api/v1/guardians/batch-delete

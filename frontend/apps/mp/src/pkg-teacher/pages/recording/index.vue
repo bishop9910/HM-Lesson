@@ -91,6 +91,27 @@ async function submit(): Promise<void> {
   }
 }
 
+async function removeItem(item: Submission): Promise<void> {
+  const res = await uni.showModal({
+    title: "删除提交",
+    content: `删除 ${item.student_name} 的「${item.title}」？反馈记录会一并删除。`,
+    confirmText: "删除",
+    confirmColor: "#b3261e",
+  });
+  if (!res.confirm) return;
+  try {
+    await request(`/api/v1/recording-submissions/${item.id}`, "DELETE");
+    uni.showToast({ title: "已删除", icon: "success" });
+    if (current.value?.id === item.id) {
+      sheet.value = false;
+      current.value = null;
+    }
+    await load();
+  } catch (err) {
+    uni.showToast({ title: err instanceof ApiError ? err.message : "删除失败", icon: "none" });
+  }
+}
+
 function preview(file: string): void {
   const list = current.value?.file_ids ?? [];
   uni.previewImage({ urls: list, current: file });
@@ -127,6 +148,9 @@ onShow(load);
         <image v-for="f in item.file_ids.slice(0, 5)" :key="f" :src="f" class="thumb" mode="aspectFill" @tap.stop="preview(f)" />
       </view>
       <text v-if="item.feedback" class="feedback">反馈：{{ item.feedback }}</text>
+      <view class="card-actions">
+        <text class="link danger" @tap.stop="removeItem(item)">删除</text>
+      </view>
     </view>
 
     <view v-if="sheet && current" class="mask" @tap.self="sheet = false">
@@ -171,6 +195,9 @@ onShow(load);
 .thumbs { display: flex; gap: 10rpx; margin-top: 12rpx; }
 .thumb { width: 110rpx; height: 110rpx; border-radius: 10rpx; background: #e2e8f0; }
 .feedback { display: block; margin-top: 10rpx; font-size: 23rpx; color: $hm-primary-strong; }
+.card-actions { display: flex; justify-content: flex-end; margin-top: 8rpx; }
+.link { font-size: 24rpx; color: $hm-primary; }
+.link.danger { color: #b3261e; }
 .mask { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); display: flex; align-items: flex-end; z-index: 20; }
 .sheet { width: 100%; background: $hm-bg; border-radius: 24rpx 24rpx 0 0; padding: 26rpx 26rpx calc(30rpx + env(safe-area-inset-bottom)); box-sizing: border-box; }
 .sheet-title { display: block; font-size: 29rpx; font-weight: 600; margin-bottom: 8rpx; }
