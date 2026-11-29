@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -152,7 +153,9 @@ func (s *Server) SystemQuery(ctx khttp.Context) error {
 		if len([]rune(summary)) > 500 {
 			summary = string([]rune(summary)[:500])
 		}
-		s.ops.Record(ctx, actor, "system.sql.write", "sql", "", summary)
+		// audit_logs.after_summary 是 JSON 列，必须写合法 JSON，不能直接塞 SQL 文本。
+		payload, _ := json.Marshal(map[string]string{"sql": summary})
+		s.ops.Record(ctx, actor, "system.sql.write", "sql", "", string(payload))
 		return ctx.JSON(http.StatusOK, map[string]any{
 			"actor":         actor.Phone,
 			"is_write":      true,

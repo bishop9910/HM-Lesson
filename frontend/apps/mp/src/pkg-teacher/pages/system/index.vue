@@ -57,6 +57,19 @@ const tableWidth = computed(() => `${Math.max(1, result.value?.columns?.length ?
 const roleLabels: Record<string, string> = { owner: "负责人", assistant: "助教" };
 const statusLabels: Record<string, string> = { active: "生效", disabled: "停用" };
 
+// after_summary 是 JSON 列：SQL 写操作存 {"sql":"..."}，其它动作可能存原因等摘要。
+function auditSummary(raw?: string): string {
+  if (!raw) return "";
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (typeof parsed.sql === "string") return parsed.sql;
+    if (typeof parsed.reason === "string") return parsed.reason;
+  } catch {
+    // 历史数据可能不是 JSON，按原文展示。
+  }
+  return raw;
+}
+
 async function loadAudit(): Promise<void> {
   loading.value = true;
   errorText.value = "";
@@ -176,7 +189,7 @@ onShow(() => {
           {{ item.actor_name || item.actor_type }} · {{ item.target_type }}
           {{ item.target_id ? `#${item.target_id.slice(0, 8)}` : "" }}
         </text>
-        <text v-if="item.after_summary" class="detail">{{ item.after_summary }}</text>
+        <text v-if="item.after_summary" class="detail">{{ auditSummary(item.after_summary) }}</text>
       </view>
     </template>
 
