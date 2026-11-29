@@ -18,6 +18,7 @@ interface Submission {
 }
 
 const tab = ref<"pending" | "reviewed" | "">("pending");
+const BUILD_TAG = "1129b";
 const items = ref<Submission[]>([]);
 const loading = ref(false);
 const errorText = ref("");
@@ -36,12 +37,13 @@ async function load(): Promise<void> {
   loading.value = true;
   errorText.value = "";
   try {
-    const query = new URLSearchParams({ page: "1", page_size: "50" });
-    if (tab.value) query.set("status", tab.value);
-    const res = await request<{ items: Submission[] }>(`/api/v1/recording-submissions?${query.toString()}`, "GET");
+    const query = [`page=1`, `page_size=50`];
+    if (tab.value) query.push(`status=${tab.value}`);
+    const res = await request<{ items: Submission[] }>(`/api/v1/recording-submissions?${query.join("&")}`, "GET");
     items.value = res.items || [];
   } catch (err) {
-    errorText.value = err instanceof ApiError ? err.message : "加载失败";
+    console.error("[recording] load failed", err);
+    errorText.value = err instanceof ApiError ? err.message : err instanceof Error ? err.message : "加载失败";
   } finally {
     loading.value = false;
   }
@@ -134,7 +136,7 @@ onShow(load);
     </view>
 
     <view v-if="loading" class="hint">加载中…</view>
-    <view v-else-if="errorText" class="hint error" @tap="load">{{ errorText }}（点击重试）</view>
+    <view v-else-if="errorText" class="hint error" @tap="load">{{ errorText }}（{{ BUILD_TAG }}，点击重试）</view>
     <view v-else-if="!items.length" class="hint">暂无记录。</view>
 
     <view v-for="item in items" :key="item.id" class="card" @tap="open(item)">
