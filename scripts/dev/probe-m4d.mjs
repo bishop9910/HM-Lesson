@@ -48,7 +48,7 @@ const run = async () => {
   log("healthz", health.status, health.body);
 
   const login = await call("POST", "/api/v1/auth/login", {
-    body: { phone: process.env.HM_PROBE_PHONE ?? "18852390970", password: requirePassword() },
+    body: { phone: process.env.HM_PROBE_PHONE ?? "", password: requirePassword() },
   });
   const token = login.body?.token;
   log("staff-login", login.status, token ? { ok: true } : login.body);
@@ -92,7 +92,7 @@ const run = async () => {
 
   // 5) 家长登录（历史测试家长手机号）
   const guardianLogin = await call("POST", "/api/v1/auth/guardian/login", {
-    body: { phone: "13000000000" },
+    body: { phone: process.env.HM_GUARDIAN_PHONE ?? "" },
   });
   log("guardian-login", guardianLogin.status, guardianLogin.body);
   const gToken = guardianLogin.body?.token;

@@ -11,7 +11,8 @@ function requirePassword() {
   return pw;
 }
 
-const OWNER_PHONE = "18852390970";
+const OWNER_PHONE = process.env.HM_PROBE_PHONE || "";
+if (!OWNER_PHONE) { console.error("缺少 HM_PROBE_PHONE"); process.exit(2); }
 const OWNER_PASSWORD = requirePassword();
 const results = [];
 

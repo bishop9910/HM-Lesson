@@ -1,7 +1,8 @@
 # HM-Lesson 待办与路线图
 
 > **当前版本：v1.5.0**（1.5 系列首个版本）｜最后更新：2026-11-29
-> 代码基线：`main` @ `e5ba70e`（M5 资料库已提交）；M6/M7/M8/M9 已推送并在测试环境跑通；M10 主链路（2026-11-29）已提交并部署 v1.3.9，迁移已在线上库执行，线上冒烟通过（1 项 `student_name` 列冲突已修复，待重发）
+> 代码基线：`main` @ `7cc11c0`；M10（学员标签/录播/周课表/学情）与 P0.6（班级选学员、任务图片、提交 diff、教师排课表）均已部署，迁移 17 个已在线上库执行；三条订阅消息模板实测 `sent`。
+> 生产数据已于 2026-11-29 清理完毕：只保留 owner、内部 `system`、6 个资料分类、24 条可见性矩阵与迁移记录，其余业务表为空。
 > 生产服务：微信云托管 `hm-lesson`（环境 `prod-d8gq8vzftc39caa5b`），MySQL 5.7.18 + COS，`HM_WX_CALL_MODE=cloud`
 > 规则：完成一项就勾选；不要在生产库造测试数据；代码/部署/权限约定见 [`AGENTS.md`](AGENTS.md)，上手先读 [`HANDOVER.md`](HANDOVER.md)。
 
@@ -18,27 +19,24 @@
 | M4 | 一对一预约 + 课时台账 | 完成（`000007`/`000008`） | ✅ 线上 19/19 探针 |
 | M5-a | 学员删除 + 内部系统账号 | 完成（`000010`） | ✅ |
 | M5-b | 学习资料库 | 完成（`000011`） | ✅ 探针覆盖，真机下载待验 |
-| M6 | 通知回执 + 催办 + 48h 再推 + 回执 xlsx | 完成（`000012`） | ✅ 线上探针：建→改→发送→回执→导出全链路（家长 13000000000） |
+| M6 | 通知回执 + 催办 + 48h 再推 + 回执 xlsx | 完成（`000012`） | ✅ 线上探针：建→改→发送→回执→导出全链路（测试家长） |
 | M7 | 班课（班级/成员/课次与出勤） | 完成（`000012`） | ✅ 线上探针：建班→加成员→记课→详情→归档 |
 | M8 | 家长门户五卡 | 完成 | ⏳ 待真机 |
 | M9 | 看板四组（60 秒缓存） | 完成 | ✅ 线上 `groups=4`；真机核对数字待做 |
 
-迁移总数 **12**（`000001`~`000012`），`go build/vet/test`、`vue-tsc`、`uni build -p mp-weixin` 全绿。
+迁移总数 **17**（`000001`~`000017`）。`go build/vet/test`、`gofmt -l .`、`vue-tsc --noEmit` 全绿；`pnpm build:mp-weixin` 需在宿主/CI 复跑（DSH 沙箱 `spawn EPERM`）。
 
 ---
 
 ## P0：下一次对话优先做
 
-### 1. 发布 v1.3.6（已上线，剩收尾）
+### 1. 发布状态（v1.5.0）
 
-- [x] 提交并推送当前改动（M6/M7/M8/M9 + `version.go` 1.3.6 + `manifest.json` 1.3.6 + 文档）
-- [x] 云托管**重新构建发布**（revision 已生效，`/healthz` 返回 `1.3.6`）
-- [x] 核对 `/healthz` 返回 `"version":"1.3.6"`
-- [x] 线上探针 24/24 通过（`scripts/dev/probe-m6.mjs`）
-- [x] 家长端回执全链路 21/22（`scripts/dev/probe-notice.mjs`，家长 `13000000000`）
-- [ ] 重新发布一次，带上「资料发布前必须有附件」校验（`400 MATERIAL_NO_FILES`），目前线上仍是旧镜像
-- [ ] 核对启动日志：`数据库迁移完成 versions: 12 items`、`通知回执再推 worker` 无报错
-- [ ] 小程序重新导入 `frontend/apps/mp/dist/build/mp-weixin`（含输入框 88rpx 与资料库按钮磁贴修复），上传体验版
+- [x] 代码已推送，云托管已发布，`/healthz` 返回 `"version":"1.5.0"`
+- [x] 迁移 `000001`~`000017` 已在线上库执行（含 M10 与排课表）
+- [x] 线上冒烟：订阅三模板 `sent`、排课日期/冲突/点名、班级选学员、任务图片、学员新建带 `course_tags`
+- [ ] 小程序重新构建并上传体验版（含 M10、P0.6、SQL 控制台写确认；构建需在宿主/CI 跑 `pnpm build:mp-weixin`）
+- [ ] CI `gofmt` 与 `backend` job 复跑确认全绿
 
 ### 2. 订阅消息闭环（链路已通，三模板已实测 sent）
 
@@ -79,22 +77,22 @@
 - [ ] `system` 登录、成员管理看不到它、控制台查询/增删改与操作记录、改密后重启仍生效
 - [ ] 新页面输入框与按钮不再裁字/变形（已按 88rpx + view 磁贴修，待前端重新上传）
 
-### 5. 测试数据清理（需用户确认后执行）
+### 5. 测试数据清理（2026-11-29 已完成）
 
-- [ ] 已关闭的旧任务 `test`（id `01a20df3-ea8c-7b17-998a-1c629e1e24f0`）
-- [ ] 测试环境 4 条「回执冒烟 …」通知（已发送的通知不可删，`DELETE` 仅对草稿生效；要清就走 system 控制台 `DELETE FROM`）
-- [ ] 测试环境 2 个已归档空班级（`冒烟-临时班`，后端暂无「删除班级」接口）
-- [ ] `hm-lesson-023` 时期留下的 8 小时偏移脏数据（`bookings.reviewed_at`、`lesson_ledger.occurred_at` 旧行），清洗前需备份
+- [x] 旧任务、测试通知、空班级、课时/排课/资料/导入批次等业务数据全部清空
+- [x] 测试学员 `test`、家长账号、绑定码、`student_guardians`、`guardians` 已删除
+- [x] `audit_logs` 已清空（仅保留清理动作产生的 1 条记录）
+- [x] 保留：owner 与内部 `system`、6 个资料分类、24 条分类×分组可见矩阵、17 条迁移记录
 
-> 测试账号（仅测试环境）：owner `18852390970` / `hm123456`；家长 `13000000000` / `12345678`（绑定学员 `test`，分组 visitor）。探针脚本一律从 `HM_PROBE_PASSWORD`、`HM_PROBE_GUARDIAN_PASSWORD` 读，禁止写死密码。
+> **不要把任何测试账号或密码写进仓库。** 探针脚本一律从 `HM_PROBE_PHONE`、`HM_PROBE_PASSWORD`、`HM_GUARDIAN_PHONE`、`HM_GUARDIAN_PASSWORD` 读取；缺失时脚本应直接报错退出。上线前请在控制台删除 `HM_BOOTSTRAP_PASSWORD` 与 `HM_SYSTEM_PASSWORD`，并在小程序内改掉 owner 与 `system` 的密码。
 
 ---
 
 ## P0.5 甲方新需求迭代（2026-11-29，M10）
 
-> **状态：M10 主链路已实现并部署 v1.3.9；线上冒烟覆盖健康检查、登录、标签/任务/时段筛选、学情/作业汇总、录播服务 CRUD、资料 audience（`scripts/dev/probe-m10.mjs`）。发现录播服务列表 `student_name` 为空（SQL 列名冲突），已修复待重发；迁移 000013–000015 已在线上库生效。** 落地规格见 [`docs/m10-implementation.md`](docs/m10-implementation.md)，需求拆解见 [`docs/requirements-2026-11-29-client-feedback.md`](docs/requirements-2026-11-29-client-feedback.md)。
+> **状态：M10 主链路已部署 v1.5.0；线上冒烟覆盖健康检查、登录、标签/任务/时段筛选、学情/作业汇总、录播服务 CRUD、资料 audience。`student_name` 列冲突已修复并上线。迁移 `000013`–`000015` 已在线上库执行。** 落地规格见 [`docs/m10-implementation.md`](docs/m10-implementation.md)，需求拆解见 [`docs/requirements-2026-11-29-client-feedback.md`](docs/requirements-2026-11-29-client-feedback.md)。
 > **范围边界**：录播只做服务期 + 练习/笔记自主提交与教师反馈，不做视频托管/播放/售课、不接支付；录播不建任务（Q33）。迁移 `000013`–`000015` 与代码同步更新 data-model/HANDOVER。
-> **已验证**：`go build ./...`、`go vet ./...`、`go test ./...` 通过；`pnpm exec vue-tsc --noEmit` 通过；`pages.json` 结构校验通过。**未验证**：迁移未在 MySQL 5.7 空库执行；`pnpm build:mp-weixin` 在 DSH 沙箱报 `spawn EPERM`（非代码问题），需宿主/CI 重跑。
+> **已验证**：`go build ./...`、`go vet ./...`、`go test ./...` 通过；`pnpm exec vue-tsc --noEmit` 通过；`pages.json` 结构校验通过。**仍待**：迁移空库 up/down/up；`pnpm build:mp-weixin` 在 DSH 沙箱报 `spawn EPERM`（非代码问题），需宿主/CI 重跑。
 
 ### A. 标签与课时台账（M10-A）— 后端/页面已完成，待迁移验证
 
@@ -131,9 +129,9 @@
 
 ---
 
-## P0.6 2026-11-29 追加需求（已实现，待发布验证）
+## P0.6 2026-11-29 追加需求（已实现、已提交、已上线）
 
-> 状态：代码已完成，`go build/vet/test`、`vue-tsc` 通过；未提交、未发布；迁移总数为 17（新增 `000017_course_schedules`）。
+> 状态：代码已完成并部署 v1.5.0；`go build/vet/test`、`vue-tsc` 通过；迁移总数 17（新增 `000016_task_files`、`000017_course_schedules`）；提交 `b1743af`，线上修复 `76f2b79`、`7cc11c0`。
 
 - [x] 新建班级时可勾选学员：创建班级后自动 `POST /classes/{id}/members`
 - [x] 任务发布图片：迁移 `000016_task_files`（`tasks.file_ids`）、教师新建任务最多 9 图、教师任务详情与家长任务详情展示要求图
@@ -142,7 +140,7 @@
 - [x] 排课表增强：点名“已到”同事务扣 1 课时（`lesson_ledger_id` 幂等，余额不足/过期只标出勤）、同老师/同学员时间冲突 409、连续 1/2/4/8 周重复、照片 cloud fileID 校验（≤6、去重）
 - [ ] 排课表遗留：点名改成请假/缺席不自动退课时（需手工 adjust）、跨天/跨周批量冲突提示优化
 - [ ] 任务图片与 diff 真机验收；迁移 `000016`、`000017` 空库 up/down 验证
-- [ ] 提交并发布（按约定只 commit，不 push）
+- [x] 提交并发布（`b1743af`、`76f2b79`、`7cc11c0`）
 
 ---
 

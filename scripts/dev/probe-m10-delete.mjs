@@ -1,10 +1,20 @@
 // 录播提交删除链路线上冒烟：家长删 pending、已反馈拒绝、教师可删；并顺带验证 student_name 修复。
 // 用法：$env:HM_PROBE_PASSWORD="..."; node scripts/dev/probe-m10-delete.mjs
 const BASE = process.env.HM_BASE || "https://hm-lesson-353410-10-1540142477.sh.run.tcloudbase.com";
-const OWNER_PHONE = process.env.HM_PROBE_PHONE || "18852390970";
+const OWNER_PHONE = process.env.HM_PROBE_PHONE || "";
 const OWNER_PASSWORD = process.env.HM_PROBE_PASSWORD || "";
-const GUARDIAN_PHONE = process.env.HM_GUARDIAN_PHONE || "13000000000";
-const GUARDIAN_PASSWORD = process.env.HM_GUARDIAN_PASSWORD || "12345678";
+const GUARDIAN_PHONE = process.env.HM_GUARDIAN_PHONE || "";
+const GUARDIAN_PASSWORD = process.env.HM_GUARDIAN_PASSWORD || "";
+const missingEnv = [
+  ["HM_PROBE_PHONE", OWNER_PHONE],
+  ["HM_PROBE_PASSWORD", OWNER_PASSWORD],
+  ["HM_GUARDIAN_PHONE", GUARDIAN_PHONE],
+  ["HM_GUARDIAN_PASSWORD", GUARDIAN_PASSWORD],
+].filter(([, v]) => !v).map(([k]) => k);
+if (missingEnv.length) {
+  console.error(`缺少环境变量: ${missingEnv.join(", ")}`);
+  process.exit(2);
+}
 
 let pass = 0;
 let fail = 0;

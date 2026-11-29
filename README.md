@@ -6,11 +6,11 @@
 - **技术路线**：**微信云托管（上海，单服务 `hm-api`）** ｜ Go Kratos v3 + **MySQL 5.7.18（本地容器 / 生产云托管）** + **生产 COS / 本地 MinIO** + 一期不用 Redis ｜ uni-app（Vue3 + TypeScript）微信小程序，**家长端与教师模式同一个小程序、按角色区分**
 - **域名**：小程序通过 `wx.cloud.callContainer` / `connectContainer` 直连云托管，**不需要服务器域名、不需要域名 ICP 备案**；当前没有域名备案也不影响上线。将来做 H5/Web/对外 API 时才需要已备案的自定义域名。
 - **当前版本**：**v1.5.0**（1.5 系列首个版本，2026-11-29）。后端版本见 `backend/internal/version/version.go`（Dockerfile 同步 `ARG VERSION=1.5.0`），小程序见 `frontend/apps/mp/src/manifest.json`；`/healthz` 会返回当前版本。
-- **当前状态**：**M1–M9 全部落盘（v1.3.6，2026-11-25），M10 主链路已落盘（2026-11-29，待迁移空库验证）**。backend 已接入 Kratos v3：手机号+密码登录、JWT、owner/assistant 成员管理、Argon2id、`data.Migrate` 启动版本化迁移（共 15 个）、家长绑定审批与绑定码、Excel 导入、任务与作业闭环、站内通知与微信订阅消息（云调用通道）、一对一预约与课时台账（生成列唯一约束 + 只追加流水）、家长账号体系、内部系统账号、资料库分组可见矩阵、班课与出勤、通知回执（催办 + 48h 再推 + 回执 xlsx）、看板四组；M10 增加学员多标签/年级筛选、录播服务期、资料 audience、任务课程类型与时间筛选、周课表、录播自主提交与反馈、学情与作业汇总。前端为单个小程序（家长端主包 + 教师 `pkg-teacher` 分包），教师页 20 个、家长页 13 个，`vue-tsc` 通过（`mp-weixin` 构建待宿主环境复跑）。
-  - **已完成并生产验证**：M2/M3 主链路、逾期提交、任务删除、站内通知与 `review_file_ids`、M4 预约/课时/幂等/未到课、时区 UTC 修复、M5 资料库/批量删除/owner 保护/system 审计（线上 19/19 探针）。
-  - **已完成、待部署与真机验证**：M6 通知回执与回执导出、M7 班课与出勤、M8 门户五卡、M9 看板（迁移 `000012`；`000009`~`000012` 尚未在真实 MySQL 5.7 上跑过 up/down）。
-  - **待真机**：相机拍照与 `wx.cloud.uploadFile`、订阅消息服务通知（等两个模板审核）、资料下载打开、通知回执确认、看板数字核对。
-  - **待安全收尾**：关闭云托管公网访问、删除 `HM_BOOTSTRAP_PASSWORD`、换掉 root 数据库账号、上传文件补服务端校验。
+- **当前状态**：**M1–M10 + P0.6 全部落盘（v1.5.0，2026-11-29）**。backend 已接入 Kratos v3：手机号+密码登录、JWT、owner/assistant 成员管理、Argon2id、`data.Migrate` 启动版本化迁移（共 17 个）、家长绑定审批与绑定码、Excel 导入、任务与作业闭环、站内通知与微信订阅消息（云调用通道）、一对一预约与课时台账、家长账号体系、内部系统账号、资料库分组可见矩阵、班课与出勤、通知回执、看板四组；M10 增加学员多标签/年级筛选、录播服务期、资料 audience、任务课程类型与时间筛选、周课表、录播自主提交与反馈、学情与作业汇总；P0.6 增加班级选学员、任务发布图片、提交 diff、教师排课表 CRUD（点名扣课时/冲突检测/按周重复）。前端为单个小程序（家长端主包 + 教师 `pkg-teacher` 分包），`vue-tsc` 通过。
+  - **已完成并生产验证**：订阅三模板 `sent`（含 openid 映射、85107 URL 白名单修复）；排课日期/冲突/点名；班级选学员；任务图片；学员新建带 `course_tags`。
+  - **仍待**：小程序 `mp-weixin` 构建与体验版上传（DSH 沙箱 `spawn EPERM`）、真机验收、迁移 `000001`~`000017` 空库 down/up 验证。
+  - **待安全收尾**：关闭云托管公网访问、删除 `HM_BOOTSTRAP_PASSWORD` / `HM_SYSTEM_PASSWORD`、换掉 root 数据库账号、上传文件补服务端校验。
+  - **生产数据**：2026-11-29 已清空测试数据，只保留 owner、内部 `system`、6 个资料分类、24 条可见性矩阵与迁移记录。
 
 ---
 
@@ -306,7 +306,7 @@ CI 门禁：`lint + typecheck + unit + integration + build` 全绿才允许合�
 | [docs/data-model.md](docs/data-model.md) | 后端 | ER、表、索引、约束、迁移与种子 |
 | [docs/frontend-requirements.md](docs/frontend-requirements.md) | 前端 | 家长端 + 教师模式页面、交互、设计系统、微信限制、验收 |
 | [docs/deploy-wechat-cloudrun.md](docs/deploy-wechat-cloudrun.md) | 运维 / 后端 | 云托管开通、数据库、COS、环境变量、迁移、CI、域名、排查 |
-| [docs/decisions.md](docs/decisions.md) | 后端 / 架构 | 36 条架构决策与回滚方式（含 M10 的 ADR-033～036） |
+| [docs/decisions.md](docs/decisions.md) | 后端 / 架构 | 39 条架构决策与回滚方式（含 M10 ADR-033～036、SQL 控制台/删除/排课 ADR-037～039） |
 | [docs/open-questions.md](docs/open-questions.md) | 委托方 | Q1–Q38 已全部确认（2026-11-29：Q29–Q38 全 A） |
 | [docs/requirements-2026-11-29-client-feedback.md](docs/requirements-2026-11-29-client-feedback.md) | 委托方 / 开发 | 甲方最新 8 条需求的拆解、现状差距、建议方案与验收 |
 | [docs/m10-implementation.md](docs/m10-implementation.md) | 后端 / 前端 | M10 落地规格：迁移、接口、筛选口径、页面清单、验证命令 |

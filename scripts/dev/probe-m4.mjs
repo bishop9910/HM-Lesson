@@ -9,7 +9,7 @@ function requirePassword() {
   return pw;
 }
 
-const OWNER = { phone: process.env.HM_PROBE_PHONE ?? "18852390970", password: requirePassword() };
+const OWNER = { phone: process.env.HM_PROBE_PHONE ?? "", password: requirePassword() };
 
 const log = (...parts) => console.log(...parts);
 

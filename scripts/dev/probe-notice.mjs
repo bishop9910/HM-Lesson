@@ -1,8 +1,14 @@
 // 通知回执全链路 + 资料可见性：owner 发通知 → 家长看到 → 家长确认 → 老师看到已确认 → 导出 xlsx
 // 密码一律从环境变量读取：HM_PROBE_PASSWORD（owner）、HM_PROBE_GUARDIAN_PASSWORD（家长）
 const BASE = "https://hm-lesson-353410-10-1540142477.sh.run.tcloudbase.com";
-const OWNER_PHONE = process.env.HM_PROBE_OWNER_PHONE || "18852390970";
-const GUARDIAN_PHONE = process.env.HM_PROBE_GUARDIAN_PHONE || "13000000000";
+const OWNER_PHONE = process.env.HM_PROBE_OWNER_PHONE || "";
+const GUARDIAN_PHONE = process.env.HM_PROBE_GUARDIAN_PHONE || "";
+for (const [name, value] of [["HM_PROBE_OWNER_PHONE", OWNER_PHONE], ["HM_PROBE_GUARDIAN_PHONE", GUARDIAN_PHONE]]) {
+  if (!value) {
+    console.error(`缺少环境变量 ${name}`);
+    process.exit(2);
+  }
+}
 
 function requireEnv(name) {
   const value = process.env[name];

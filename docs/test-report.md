@@ -59,7 +59,7 @@
 | 2026-11-24 | 弹层表单挤压修复 | `vue-tsc --noEmit`、`uni build -p mp-weixin` | **通过（构建）** | 学员/任务/批阅四个底部弹层改为纸面主题、`max-height:88vh` + 滚动、输入框固定 88rpx 行高、字段间距统一；`$hm-bg/$hm-surface/$hm-text/$hm-border` 全站切换为纸面令牌；产物 271,395 字节 / 81 文件；未做真机视觉验收 |
 | 2026-11-24 | 长按批量与任务删除 | `go build/vet/test`、`vue-tsc --noEmit`、`uni build -p mp-weixin` | **通过（构建+单测）** | `DELETE /api/v1/tasks/{id}` 允许草稿与已结束任务，进行中拒绝；已结束任务事务级联删除 submissions → task_assignments → tasks；学员批量结课归档、任务批量删除/结束、成员批量启停；`TestDeleteDraftOrClosed` 覆盖草稿/已结束可删、进行中拒绝；产物 281,680 字节 / 81 文件 |
 | 2026-11-24 | 生产逾期提交 | 教师留的逾期任务 `01a20df3-ea8c-7b17-998a-1c629e1e24f0`：家长提交 → 教师批阅 → 关闭 | **通过** | 截止 `2026-11-24T14:27:00Z` 已过，家长提交 200，`is_late=true`；教师评分 80 后 assignment `reviewed`；关闭后统计 `assigned=1/submitted=1/reviewed=1/overdue=0/rate=1`，提交记录保留 `is_late=true` |
-| 2026-11-24 | 生产家长绑定码 + 门户 | 生成 6 位码 → 家长手机号+码登录 → `/portal/home` → `/portal/students/{id}` | **通过** | 家长 `13000000000` 原为 active 未关联学员；绑定码 `024961` 兑换后自动建立 `student_guardians`，门户返回学员 test、余额 0、作业/流水空；详情不含 `note/tags`（D-05 已上线） |
+| 2026-11-24 | 生产家长绑定码 + 门户 | 生成 6 位码 → 家长手机号+码登录 → `/portal/home` → `/portal/students/{id}` | **通过** | 家长 `130****0000` 原为 active 未关联学员；绑定码 `02****` 兑换后自动建立 `student_guardians`，门户返回学员 test、余额 0、作业/流水空；详情不含 `note/tags`（D-05 已上线） |
 | 2026-11-24 | 生产 M3 发布 + 家长任务 | 教师建任务 → 发布 → `GET /portal/tasks` | **失败→已修复** | 发布返回 `assigned:1`；修复前家长任务列表 500；D-09 修复部署后复测 200，见下一行 |
 | 2026-11-24 | 生产 M3 全链路 | `/portal/tasks` → 提交 v1 → 打回 → 重交 v2 → 评分批阅 → 档案 | **通过** | 提交 v1 200 `is_late=false`；打回 200，家长看到 `returned` + 理由；重交 v2 200；评分 88 后 assignment `reviewed`、history=2；`/portal/archive` 200；任务统计 `submitted=1/reviewed=1/pending_review=0/rate=1`；仅文字提交，图片 fileID 未实测 |
 | 2026-11-24 | 任务详情红色块修复 | `vue-tsc --noEmit`、`uni build -p mp-weixin` | **通过（构建）** | `.stat.danger` 被全局 `.danger` 按钮样式命中；改为 `button.danger` / `.danger-btn`，逾期统计只保留红色数字；未真机复验 |
@@ -67,12 +67,13 @@
 | 2026-11-24 | 拍照/批改图 | 生产 API：提交 `file_ids`、批阅 `review_file_ids`、详情回读 | **部分通过（API）** | 提交返回 2 个 fileID；批阅返回 2 个 `review_file_ids`，任务详情原样回读；真实相机拍摄与 `wx.cloud.uploadFile` 仍需真机验证 |
 | — | proto lint/生成 | `buf lint`、`make api` | 未执行 | 需要下载 buf 远程插件/依赖，未获授权 |
 | — | 版本化迁移（本地） | 启动 `data.Migrate`（MySQL） | 未执行 | 本机无 Docker/MySQL；云托管启动已验证 |
+| 2026-11-29 | 生产数据清理 | system SQL 控制台按外键顺序 `DELETE ... WHERE 1=1` | **通过** | 保留 owner/`system`/6 个资料分类/24 条可见性矩阵/17 条迁移；业务表清零；`audit_logs` 仅余 1 条清理记录 |
 
 ## 3. 手工验收（TC-01 ~ TC-17）
 
 | 编号 | 场景 | 结果 | 证据/备注 |
 | --- | --- | --- | --- |
-| TC-01 | 家长绑定与审批后可见 | 部分通过 | 绑定码路径已生产验证（024961 → 门户可见 test）；审批路径待 D-10 部署后验证 |
+| TC-01 | 家长绑定与审批后可见 | 部分通过 | 绑定码路径已生产验证（02**** → 门户可见 test）；审批路径待 D-10 部署后验证 |
 | TC-02 | 家长只能看到本人学员 | 通过（生产） | `/portal/students/{id}` 用他人学员 id 返回 404 `STUDENT_NOT_FOUND` |
 | TC-03 | 任务下发按人生成提交记录 | 通过（生产） | 发布 `assigned:1`，生成 1 条 pending assignment |
 | TC-04 | 作业提交（文字+多图） | 部分通过 | 生产 API 接受 2 个 fileID 并原样回读；真实拍照/上传未在真机验证 |

@@ -1,8 +1,8 @@
 # HANDOVER · 给下一个接手 HM-Lesson 的 Agent
 
 > 先读 [`AGENTS.md`](AGENTS.md)、[`TODO.md`](TODO.md)，再读本文件。
-> 当前版本 **v1.5.0**（1.5 系列首个版本）；代码基线 `main` @ `e5ba70e`，M6/M7/M8/M9 已推送并在测试环境跑通；M10 主链路已提交（2026-11-29）。
-> 最后更新：2026-11-29（v1.5.0：M10 已部署，线上冒烟通过；订阅消息 openid/白名单修复待发布）
+> 当前版本 **v1.5.0**（1.5 系列首个版本）；代码基线 `main` @ `7cc11c0`，迁移 17 个；M10 与 P0.6 已部署，订阅三模板已实测 `sent`。
+> 最后更新：2026-11-29（v1.5.0：M10/P0.6 已上线；生产业务数据已清空，只保留 owner/system/资料分类/可见性矩阵/迁移记录）
 
 ---
 
@@ -15,23 +15,23 @@
 | M4 | 一对一预约 + 课时台账（时段/审批/消课幂等/未到课不扣） | `000007` `000008` | 线上探针全通过 |
 | M5-a | 学员删除（两次确认，有无流水区别对待）+ 内部系统账号 `system` | `000010` | 线上探针通过 |
 | M5-b | 资料库：六分类 + 分类×分组可见矩阵 + 多附件 + 下载日志 | `000011` | 线上探针通过（含分组不可见负向用例），真机下载待验 |
-| M6 | 通知：发布→回执→催办→48h 再推→回执 xlsx | `000012` | ✅ 线上全链路（家长 `13000000000`）：建→发送→家长确认→教师看到 confirmed→xlsx 6518B |
+| M6 | 通知：发布→回执→催办→48h 再推→回执 xlsx | `000012` | ✅ 线上全链路（测试家长）：建→发送→家长确认→教师看到 confirmed→xlsx 6518B |
 | M7 | 班课：班级/成员/课次与出勤（不扣课时） | `000012` | ✅ 线上写链路：建班→加成员→记课→详情→删课次→归档 |
 | M8 | 家长门户五卡（待交作业/待确认回执/剩余课时/待上预约/可看资料） | — | 线上 `pending_receipts` 正确；真机核对待做 |
 | M9 | 看板四组（客户结构/交付质量/一对一运营/待办，60 秒缓存） | — | ✅ 线上 `groups=4` |
 | 其他 | 家长账号体系（密码登录/审批设密/账号清理）、批量删除、owner 保护、system 审计与控制台 | `000009` `000010` | 已上线验证 |
 
-迁移总数 **12**。本地验证全绿：`gofmt -l .` 无输出、`go build/vet/test` 0、`vue-tsc --noEmit` 0、`uni build -p mp-weixin` DONE。
-线上探针：`scripts/dev/probe-m6.mjs` **24/24**；`scripts/dev/probe-notice.mjs` **22/23**（唯一未过项 `publish without files rejected` 是待发布的新校验）。
+迁移总数 **17**。本地验证全绿：`gofmt -l .` 无输出、`go build/vet/test` 0、`vue-tsc --noEmit` 0。
+线上探针：订阅三模板 `sent`；P0.6 班级/任务图片/排课表写链路通过；排课 3 个 bug 与 `student_tags.created_at` 已修复并复测。
 
 ### 0.2 下一轮的第一件事（按顺序）
 
-1. **重新发布一次**：带「资料发布前必须有附件」校验（`400 MATERIAL_NO_FILES`，`biz/material.go` 的 `ErrMaterialNoFiles`），发布后 `probe-notice.mjs` 应 23/23。
-2. **小程序重新导入** `frontend/apps/mp/dist/build/mp-weixin`：包含输入框 88rpx 修复与资料库按钮改 view 磁贴。
-3. **真机验收**（详见 `TODO.md` P0-4）：相机上传、资料下载、通知回执、班课记课、门户五卡与看板数字。
-4. **订阅消息收尾**：等「作业已批改」「作业被打回」两个模板审核通过后，把 ID + 关键词字段名填进 `HM_WX_SUBSCRIBE_TEMPLATES`（`docs/deploy-wechat-cloudrun.md` §7.1）。云调用通道已打通（`HM_WX_CALL_MODE=cloud`）。
-5. **上线安全收尾**：关闭云托管公网访问、删 `HM_BOOTSTRAP_PASSWORD`、换掉 root 数据库账号、上传文件补服务端校验。
-6. **测试数据清理**：旧任务 `test`、4 条「回执冒烟」通知、2 个已归档空班级、时区脏数据，清理前先问用户（或走 system 控制台）。
+1. **小程序构建与上传**：在宿主/CI 跑 `pnpm build:mp-weixin`，重新导入 `frontend/apps/mp/dist/build/mp-weixin` 并上传体验版（含 M10 标签/周课表/录播、P0.6 班级选学员/任务图片/diff/排课表、SQL 控制台写确认）。
+2. **真机验收**（详见 `TODO.md` P0-4）：相机上传、资料下载、通知回执、班课记课、排课点名扣课时、门户五卡与看板数字。
+3. **上线安全收尾**：关闭云托管公网访问；删除 `HM_BOOTSTRAP_PASSWORD`、`HM_SYSTEM_PASSWORD`；轮换 MySQL root 并改用 `hm_lesson.*` 专用账号；上传补 MIME/大小/解码与对象键校验。
+4. **迁移空库验证**：在空 MySQL 5.7 上对 `000001`~`000017` 跑 up/down/up（线上已执行 up，尚未验证 down）。
+5. **可选补完**：录播提交/反馈通知（需 `notifications` 教师维度）、门户「录播待反馈」计数。
+6. **测试数据已清理（2026-11-29）**：生产只保留 owner、`system`、6 个资料分类、24 条可见性矩阵与 17 条迁移记录；不要再往生产库写测试学员/任务。
 
 ### 0.3 这一轮踩过、下一轮别再踩的坑
 
@@ -66,7 +66,7 @@
 
 **建议后续顺序**：空库验证迁移 → 真机走查 → 录播通知（合并 P1 AF-07 的教师维度）→ 门户待反馈计数。
 
-### 0.5 2026-11-29 追加（未提交）
+### 0.5 2026-11-29 追加（已提交并上线）
 
 | 需求 | 实现 | 位置 |
 | --- | --- | --- |
@@ -78,7 +78,14 @@
 - 验证：`go build/vet/test ./...`、`gofmt -l .`、`vue-tsc --noEmit` 均通过；迁移总数 **17**（`000013`–`000017`）。
 - 排课表已接后端：点名“已到”在同事务内扣 1 课时（`lesson_ledger.ref_type='schedule'`，`lesson_ledger_id` 保证幂等，余额不足/过期只标出勤不扣）；创建/改期检测同老师或同学员时间冲突（409 `SCHEDULE_CONFLICT`）；支持连续 1/2/4/8 周重复；照片校验 cloud fileID、≤6 去重。
 - 点名从“已到”改回请假/缺席**不会自动退课时**，需在课时台账手工 `adjust`。
-- 未提交、未发布。
+- 已提交 `b1743af`，并随线上修复 `76f2b79`（日期/冲突/重复点名）、`7cc11c0`（`student_tags.created_at`）发布；迁移 `000016`/`000017` 已在线上库执行。
+
+### 0.6 生产数据清理（2026-11-29）
+
+- 通过 `system` SQL 控制台按外键顺序清空全部业务数据：学员/家长/绑定/班级/任务/作业/通知/时段/课时流水/资料/导入批次/审计。
+- 保留：staff 2 行（owner「鹤鸣」与隐藏 `system`）、`material_categories` 6 行、`material_visibility` 24 行、`schema_migrations` 17 行；`audit_logs` 仅余清理动作产生的 1 行。
+- 测试账号与明文密码已从文档、TODO、探针脚本中移除；探针改为从环境变量读取，缺失即退出。
+- 提醒：`HM_BOOTSTRAP_PASSWORD`/`HM_SYSTEM_PASSWORD` 仍应在上线前删除并改密。
 
 ---
 
@@ -93,7 +100,7 @@ HM-Lesson（鹤鸣作业本）是给独立学科老师用的**工具类微信小
 - 生产：微信云托管（上海），MySQL 5.7.18，COS；
 - 不做：即时通讯/聊天、支付、短信；**录播课体系 2026-11-29 已确认立项（Q29 / ADR-033），只做服务期 + 练习反馈，不接支付、不做视频托管/播放**。
 
-当前状态：**M1–M9 全部落盘（v1.3.6）**。M1/M2/M3/M4/M5 已上线并验证；M6/M7/M8/M9 待部署与真机验证；订阅消息待两个模板审核。
+当前状态：**M1–M10 + P0.6 全部落盘（v1.5.0）**。线上已部署并完成核心冒烟；小程序体验版与真机验收待做。
 
 ---
 
@@ -109,7 +116,7 @@ HM-Lesson（鹤鸣作业本）是给独立学科老师用的**工具类微信小
 | 存储 | 云托管 COS，fileID |
 | 缓存 | 一期不用 Redis |
 | owner | 已创建（手机号见云托管/私聊，不在仓库） |
-| 测试数据 | `test` 学员、`13000000000` 家长、已关闭旧任务（清理前问用户） |
+| 测试数据 | 已于 2026-11-29 清空（保留 owner/system/6 分类/可见性矩阵/迁移记录），不要再造测试数据 |
 
 **不要把任何密钥写进仓库**：`HM_JWT_SECRET`、`HM_WX_APP_SECRET`、MySQL 密码、云托管私钥都只在控制台。
 
@@ -343,7 +350,7 @@ POST     /api/v1/guardians/batch-delete
     改环境变量生成的是“配置版本”，复用旧镜像。代码改动必须让云托管从新 commit 构建；构建后确认镜像 tag 变化。
 
 11. **迁移**
-    启动时 `data.Migrate` 用同一连接 `GET_LOCK('hm_migrate',30)`；当前 12 个版本（`000001`~`000012`）。新增迁移必须成对 up/down，`migrate_test.go` 的期望数量要同步。
+    启动时 `data.Migrate` 用同一连接 `GET_LOCK('hm_migrate',30)`；当前 17 个版本（`000001`~`000017`）。新增迁移必须成对 up/down，`migrate_test.go` 的期望数量要同步。
 
 12. **`CREATE TABLE IF NOT EXISTS` 会静默骗过迁移（2026-11-25 线上事故）**
     `000002_teaching` 早就用旧列集建过 `slots/bookings/lesson_accounts/lesson_ledger`，`000007` 用 `IF NOT EXISTS` 建同名的四张表 → 一句都没执行、迁移版本却照样记为已执行，线上 5 个接口全部 `Error 1054 Unknown column`。教训：**新建表前先 `grep` 一遍 migrations 里有没有同名表**；改已存在的表必须走 `ALTER`，不能用 `CREATE TABLE IF NOT EXISTS` 蒙过去。修复见 `000008_fix_booking_lesson_tables`（DROP 空表后按新结构重建）。`000011_materials` 里同样先 `DROP TABLE IF EXISTS materials`（000002 留了旧形态单文件表），否则资料库会整体被跳过。
@@ -438,7 +445,7 @@ HM_WX_SUBSCRIBE_TEMPLATES={"task_published":{"id":"","fields":{"thing1":"title",
 
 ## 7.5 已完成：M4 一对一预约与课时（2026-11-25）
 
-**迁移**：`backend/migrations/000007_booking_lesson.up.sql` / `.down.sql`（`slots`、`bookings`、`lesson_accounts`、`lesson_ledger`）+ **`000008_fix_booking_lesson_tables.up.sql` / `.down.sql`（必须一起跑，否则线上全是 1054）**；`internal/data/migrate_test.go` 期望迁移数量（当前 12 个）。表结构细节见 `docs/data-model.md` §3.4；事故原因见 §5 第 12 条。
+**迁移**：`backend/migrations/000007_booking_lesson.up.sql` / `.down.sql`（`slots`、`bookings`、`lesson_accounts`、`lesson_ledger`）+ **`000008_fix_booking_lesson_tables.up.sql` / `.down.sql`（必须一起跑，否则线上全是 1054）**；`internal/data/migrate_test.go` 期望迁移数量（当前 17 个）。表结构细节见 `docs/data-model.md` §3.4；事故原因见 §5 第 12 条。
 
 **代码接入点**
 
@@ -505,7 +512,7 @@ HM_WX_SUBSCRIBE_TEMPLATES={"task_published":{"id":"","fields":{"thing1":"title",
 
 ## 7.7 已完成：M7 班课 + M6 通知回执/导出 + M9 看板 + M8 门户五卡（2026-11-25）
 
-**迁移**：`backend/migrations/000012_notices_delivery.up.sql` / `.down.sql`。这五张表（`classes`/`class_members`/`class_sessions`/`notices`/`notice_receipts`）**由 `000002_teaching` 早已建好**，`000012` 只做增量 `ALTER`：`notices.audience_type`、`notices.file_ids`、`notice_receipts.renotified_at` 与 `idx_notice_receipts_pending`。`internal/data/migrate_test.go` 现期望 15 个迁移（含 M10 的 `000013`–`000015`）。
+**迁移**：`backend/migrations/000012_notices_delivery.up.sql` / `.down.sql`。这五张表（`classes`/`class_members`/`class_sessions`/`notices`/`notice_receipts`）**由 `000002_teaching` 早已建好**，`000012` 只做增量 `ALTER`：`notices.audience_type`、`notices.file_ids`、`notice_receipts.renotified_at` 与 `idx_notice_receipts_pending`。`internal/data/migrate_test.go` 现期望 17 个迁移（含 M10 的 `000013`–`000015`、任务图片 `000016`、排课表 `000017`）。
 
 **代码接入点**
 

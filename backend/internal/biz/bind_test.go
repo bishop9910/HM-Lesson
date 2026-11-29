@@ -24,17 +24,17 @@ func TestBindRequestValidatesPhone(t *testing.T) {
 	if _, err := uc.Request(context.Background(), "123"); !errors.Is(err, ErrInvalidPhone) {
 		t.Fatalf("want ErrInvalidPhone, got %v", err)
 	}
-	if _, err := uc.Request(context.Background(), " 18852390970 "); err != nil {
+	if _, err := uc.Request(context.Background(), " 13800000000 "); err != nil {
 		t.Fatalf("valid phone rejected: %v", err)
 	}
-	if repo.phone != "18852390970" {
+	if repo.phone != "13800000000" {
 		t.Fatalf("phone not trimmed: %q", repo.phone)
 	}
 }
 
 func TestBindRequestWithoutRepo(t *testing.T) {
 	uc := NewBindUsecase(nil)
-	if _, err := uc.Request(context.Background(), "18852390970"); !errors.Is(err, ErrBindDisabled) {
+	if _, err := uc.Request(context.Background(), "13800000000"); !errors.Is(err, ErrBindDisabled) {
 		t.Fatalf("want ErrBindDisabled, got %v", err)
 	}
 }
