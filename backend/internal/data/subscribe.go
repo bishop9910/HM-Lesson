@@ -108,7 +108,8 @@ LIMIT ? FOR UPDATE`, limit).Scan(&pending).Error; err != nil {
 			Page        string
 			Payload     []byte
 			Attempts    int
-			OpenID      sql.NullString
+			// 列名是 openid，GORM 默认会把 OpenID 映射成 open_id，必须显式指定列。
+			OpenID sql.NullString `gorm:"column:openid"`
 		}
 		if err := tx.Raw(`
 SELECT d.id, d.guardian_id, d.template_key, d.page, d.payload, d.attempts, g.openid
