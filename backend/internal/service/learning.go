@@ -278,7 +278,8 @@ func (s *Server) DeleteRecordingSubmission(ctx khttp.Context) error {
 	return ctx.JSON(http.StatusOK, map[string]any{"ok": true})
 }
 
-func (s *Server) PortalRecordingSubmissions(ctx khttp.Context) error {	gid, err := s.requireGuardian(ctx)
+func (s *Server) PortalRecordingSubmissions(ctx khttp.Context) error {
+	gid, err := s.requireGuardian(ctx)
 	if err != nil {
 		return err
 	}

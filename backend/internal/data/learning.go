@@ -298,7 +298,8 @@ func (r *learningRepo) DeleteSubmission(ctx context.Context, id, guardianID stri
 	return nil
 }
 
-type observationRow struct {	ID                string
+type observationRow struct {
+	ID                string
 	StudentID         string
 	ObservedAt        time.Time
 	Category          string

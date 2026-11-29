@@ -8,12 +8,12 @@ import (
 )
 
 var (
-	ErrRecordingServiceNotFound = errors.New("录播服务期不存在")
+	ErrRecordingServiceNotFound    = errors.New("录播服务期不存在")
 	ErrRecordingSubmissionNotFound = errors.New("录播提交不存在")
-	ErrRecordingSubmissionLocked = errors.New("已反馈的提交不能删除")
-	ErrObservationNotFound = errors.New("学情记录不存在")
-	ErrInvalidLearning = errors.New("学习档案参数不合法")
-	ErrLearningForbidden = errors.New("无权访问该学员的学习档案")
+	ErrRecordingSubmissionLocked   = errors.New("已反馈的提交不能删除")
+	ErrObservationNotFound         = errors.New("学情记录不存在")
+	ErrInvalidLearning             = errors.New("学习档案参数不合法")
+	ErrLearningForbidden           = errors.New("无权访问该学员的学习档案")
 )
 
 // 录播服务期（ADR-033）：学员级手工登记，一个学员可以有多期。
@@ -50,11 +50,11 @@ type RecordingSubmission struct {
 }
 
 type SubmissionFilter struct {
-	StudentID string
+	StudentID  string
 	GuardianID string
-	Status    string
-	Page      int
-	PageSize  int
+	Status     string
+	Page       int
+	PageSize   int
 }
 
 // 学情时间线（ADR-036）：默认仅老师可见，逐条控制家长可见。
@@ -262,7 +262,8 @@ func (uc *LearningUsecase) DeleteSubmissionByGuardian(ctx context.Context, id, g
 	return uc.repo.DeleteSubmission(ctx, id, guardianID, true)
 }
 
-func (uc *LearningUsecase) ListObservations(ctx context.Context, studentID string, includePrivate bool) ([]Observation, error) {	return uc.repo.ListObservations(ctx, studentID, includePrivate)
+func (uc *LearningUsecase) ListObservations(ctx context.Context, studentID string, includePrivate bool) ([]Observation, error) {
+	return uc.repo.ListObservations(ctx, studentID, includePrivate)
 }
 
 func (uc *LearningUsecase) CreateObservation(ctx context.Context, studentID, category, content string, observedAt time.Time, visible bool, actorID string) (*Observation, error) {

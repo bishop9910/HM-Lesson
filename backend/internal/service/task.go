@@ -13,22 +13,22 @@ import (
 )
 
 type taskDTO struct {
-	ID             string  `json:"id"`
-	Title          string  `json:"title"`
-	Description    string  `json:"description"`
+	ID             string   `json:"id"`
+	Title          string   `json:"title"`
+	Description    string   `json:"description"`
 	Type           string   `json:"type"`
 	CourseType     string   `json:"course_type"`
 	Grades         []string `json:"grades"`
 	Status         string   `json:"status"`
-	DueAt          *string `json:"due_at,omitempty"`
-	PublishedAt    *string `json:"published_at,omitempty"`
-	CreatedAt      string  `json:"created_at"`
-	AssignedCount  int     `json:"assigned_count"`
-	SubmittedCount int     `json:"submitted_count"`
-	ReviewedCount  int     `json:"reviewed_count"`
-	PendingReview  int     `json:"pending_review"`
-	OverdueCount   int     `json:"overdue_count"`
-	SubmitRate     float64 `json:"submit_rate"`
+	DueAt          *string  `json:"due_at,omitempty"`
+	PublishedAt    *string  `json:"published_at,omitempty"`
+	CreatedAt      string   `json:"created_at"`
+	AssignedCount  int      `json:"assigned_count"`
+	SubmittedCount int      `json:"submitted_count"`
+	ReviewedCount  int      `json:"reviewed_count"`
+	PendingReview  int      `json:"pending_review"`
+	OverdueCount   int      `json:"overdue_count"`
+	SubmitRate     float64  `json:"submit_rate"`
 }
 
 type submissionDTO struct {

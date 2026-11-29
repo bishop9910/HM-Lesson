@@ -4,20 +4,20 @@ import "testing"
 
 func TestNormalizeGrade(t *testing.T) {
 	cases := map[string]string{
-		"":     "",
-		"高一":   "g1",
-		"高二":   "g2",
-		"高三":   "g3",
-		"初一":   "c1",
-		"初二":   "c2",
-		"初三":   "c3",
-		"七年级":  "c1",
-		"十年级":  "g1",
-		"十二年级": "g3",
-		"g2":   "g2",
-		"c3":   "c3",
+		"":      "",
+		"高一":    "g1",
+		"高二":    "g2",
+		"高三":    "g3",
+		"初一":    "c1",
+		"初二":    "c2",
+		"初三":    "c3",
+		"七年级":   "c1",
+		"十年级":   "g1",
+		"十二年级":  "g3",
+		"g2":    "g2",
+		"c3":    "c3",
 		"other": "other",
-		"大学":   "other",
+		"大学":    "other",
 	}
 	for raw, want := range cases {
 		if got := NormalizeGrade(raw); got != want {
