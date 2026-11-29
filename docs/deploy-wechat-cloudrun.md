@@ -257,11 +257,14 @@ dial tcp 169.254.10.1:443: connect: connection refused
 
 `cloud` 模式下后端不再取 `access_token`（模板由平台网关鉴权），请求地址为 `http://api.weixin.qq.com/cgi-bin/message/subscribe/send`，因此 `HM_WX_APP_SECRET` 在云托管里其实可以留空——它只对 `direct` 模式有意义。
 
+> 2026-11-29 实测补充：只在「微信令牌权限」里勾选 `subscribeMessage.send` **不够**，网关还会校验请求 URL 白名单；未配置时返回 `HTTP 502`，响应体为 `{"error_type":"SafeLinkError","error_code":"85107","error_message":"URL不在白名单内，请前往「微信云托管控制台-服务管理-云调用-微信令牌」配置"}`。需在「云调用 → 微信令牌 → 配置」中把 `http://api.weixin.qq.com/cgi-bin/message/subscribe/send` 加入白名单，保存后即时生效，无需重新发布。
+
 启动日志排查顺序：
 
 | 日志 | 含义 |
 | --- | --- |
 | `出网体检：TCP 443 连接失败 host=api.weixin.qq.com addr=169.254.10.1 ... connection refused` | 云调用未放行该服务，或「微信令牌权限」没加 `subscribeMessage.send` |
+| `订阅消息接口 HTTP 502 ... SafeLinkError ... 85107` | 已放行接口权限，但请求 URL 未加入微信令牌白名单 |
 | `微信订阅消息使用云调用通道（HM_WX_CALL_MODE=cloud）` | 已进入云调用模式（不再探测 access_token） |
 | `微信 access_token 获取成功，订阅消息可发送` | `direct` 模式下的成功标志 |
 
