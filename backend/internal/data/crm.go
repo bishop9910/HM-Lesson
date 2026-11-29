@@ -149,7 +149,7 @@ func (r *crmRepo) CreateStudent(ctx context.Context, s *biz.Student) (*biz.Stude
 func insertStudentCourses(ctx context.Context, tx *gorm.DB, studentID string, courses []string) error {
 	for _, c := range courses {
 		if err := tx.WithContext(ctx).Exec(
-			`INSERT INTO student_tags (id, student_id, dimension, value) VALUES (?,?,?,?)`,
+			`INSERT INTO student_tags (id, student_id, dimension, value, created_at) VALUES (?,?,?,?,NOW(3))`,
 			biz.NewID(), studentID, "course", c,
 		).Error; err != nil {
 			return err
