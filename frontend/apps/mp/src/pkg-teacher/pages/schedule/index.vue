@@ -1,0 +1,885 @@
+<script setup lang="ts">
+import { computed, onMounted, ref, watch } from "vue";
+import { ApiError, request } from "@/utils/request";
+import {
+  COLORS,
+  COURSES,
+  ROOMS,
+  colorHex,
+  gradeLabels,
+  lessonMinutes,
+  useSchedule,
+  type ScheduleLesson,
+} from "../../composables/schedule";
+
+const WEEK_LABELS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+const REPEAT_OPTIONS = [1, 2, 4, 8];
+const statusLabels: Record<string, string> = {
+  pending: "待点名",
+  present: "已点名",
+  leave: "请假",
+  absent: "缺席",
+};
+
+interface StudentOption {
+  id: string;
+  name: string;
+  grade: string;
+}
+
+const { state, addLesson, fetchWeek, loadTeachers } = useSchedule();
+const weekOffset = ref(0);
+const selectedDay = ref(todayWeekday());
+const teacher = ref("全部老师");
+const showAdd = ref(false);
+const saving = ref(false);
+const students = ref<StudentOption[]>([]);
+
+const form = ref({
+  studentId: "",
+  studentName: "",
+  grade: "",
+  course: COURSES[0],
+  teacherId: "",
+  teacherName: "",
+  weekday: todayWeekday(),
+  start: "19:00",
+  end: "20:30",
+  room: ROOMS[0],
+  repeatWeeks: 1,
+});
+
+function todayWeekday(): number {
+  return ((new Date().getDay() + 6) % 7) + 1;
+}
+
+const monday = computed(() => {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - (todayWeekday() - 1) + weekOffset.value * 7);
+  return d;
+});
+
+const weekDays = computed(() =>
+  WEEK_LABELS.map((label, index) => {
+    const date = new Date(monday.value);
+    date.setDate(date.getDate() + index);
+    return {
+      weekday: index + 1,
+      label,
+      date: `${date.getMonth() + 1}/${date.getDate()}`,
+      full: `${date.getFullYear()}-${`${date.getMonth() + 1}`.padStart(2, "0")}-${`${date.getDate()}`.padStart(2, "0")}`,
+      isToday: weekOffset.value === 0 && index + 1 === todayWeekday(),
+    };
+  }),
+);
+
+const rangeLabel = computed(() => {
+  const start = weekDays.value[0];
+  const end = weekDays.value[6];
+  return `${start.date} — ${end.date}`;
+});
+
+const weekLessons = computed(() =>
+  state.lessons.filter((lesson) => teacher.value === "全部老师" || lesson.teacher === teacher.value),
+);
+
+const dayLessons = computed(() =>
+  weekLessons.value
+    .filter((lesson) => lesson.weekday === selectedDay.value)
+    .sort((a, b) => a.start.localeCompare(b.start)),
+);
+
+const totalMinutes = computed(() =>
+  weekLessons.value.reduce((sum, lesson) => sum + lessonMinutes(lesson), 0),
+);
+
+const dayCounts = computed(() =>
+  weekDays.value.map((day) => ({
+    ...day,
+    count: weekLessons.value.filter((lesson) => lesson.weekday === day.weekday).length,
+  })),
+);
+
+const teacherCounts = computed(() => {
+  const map: Record<string, number> = {};
+  for (const lesson of state.lessons) map[lesson.teacher] = (map[lesson.teacher] || 0) + 1;
+  return map;
+});
+
+function countOn(weekday: number): number {
+  return weekLessons.value.filter((lesson) => lesson.weekday === weekday).length;
+}
+
+function shiftWeek(delta: number): void {
+  weekOffset.value += delta;
+  if (weekOffset.value === 0) selectedDay.value = todayWeekday();
+}
+
+async function loadWeek(): Promise<void> {
+  const from = weekDays.value[0].full;
+  const to = weekDays.value[6].full;
+  try {
+    await fetchWeek(from, to);
+  } catch (e) {
+    uni.showToast({ title: e instanceof ApiError ? e.message : "课表加载失败", icon: "none" });
+  }
+}
+
+async function loadStudents(): Promise<void> {
+  try {
+    const res = await request<{ items: StudentOption[] }>("/api/v1/students?page=1&page_size=200", "GET");
+    students.value = res.items;
+  } catch {
+    students.value = [];
+  }
+}
+
+watch(weekOffset, () => {
+  void loadWeek();
+});
+
+onMounted(async () => {
+  await Promise.all([loadWeek(), loadTeachers(), loadStudents()]);
+});
+
+function openLesson(lesson: ScheduleLesson): void {
+  uni.navigateTo({ url: `/pkg-teacher/pages/schedule/detail?id=${lesson.id}` });
+}
+
+function openAdd(): void {
+  const first = students.value[0];
+  const firstTeacher = state.teachers[0];
+  form.value = {
+    studentId: first?.id || "",
+    studentName: first?.name || "",
+    grade: first?.grade || "",
+    course: COURSES[0],
+    teacherId: firstTeacher?.id || "",
+    teacherName: firstTeacher?.name || "",
+    weekday: selectedDay.value,
+    start: "19:00",
+    end: "20:30",
+    room: ROOMS[0],
+    repeatWeeks: 1,
+  };
+  showAdd.value = true;
+}
+
+function selectPicker(field: "course" | "room", index: number, values: string[]): void {
+  form.value[field] = values[index];
+}
+
+function selectStudent(index: number): void {
+  const student = students.value[index];
+  if (!student) return;
+  form.value.studentId = student.id;
+  form.value.studentName = student.name;
+  form.value.grade = student.grade;
+}
+
+function selectTeacher(index: number): void {
+  const item = state.teachers[index];
+  if (!item) return;
+  form.value.teacherId = item.id;
+  form.value.teacherName = item.name;
+}
+
+async function submit(): Promise<void> {
+  if (!form.value.studentId) {
+    uni.showToast({ title: "请选择学员", icon: "none" });
+    return;
+  }
+  if (form.value.end <= form.value.start) {
+    uni.showToast({ title: "结束时间要晚于开始时间", icon: "none" });
+    return;
+  }
+  const day = weekDays.value[form.value.weekday - 1];
+  if (!day) return;
+  saving.value = true;
+  try {
+    const created = await addLesson({
+      studentId: form.value.studentId,
+      course: form.value.course,
+      teacherId: form.value.teacherId,
+      date: day.full,
+      start: form.value.start,
+      end: form.value.end,
+      room: form.value.room,
+      color: COLORS[state.lessons.length % COLORS.length],
+      repeatWeeks: form.value.repeatWeeks,
+    });
+    selectedDay.value = form.value.weekday;
+    showAdd.value = false;
+    uni.showToast({ title: `已加入 ${created.length} 节课`, icon: "success" });
+  } catch (e) {
+    uni.showToast({ title: e instanceof Error ? e.message : "排课失败", icon: "none" });
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <view class="page">
+    <view class="masthead">
+      <view class="masthead-copy">
+        <text class="eyebrow">教学安排</text>
+        <text class="title">排课表</text>
+        <text class="subtitle">默认展示全部老师 · 本周 {{ weekLessons.length }} 节 · {{ Math.round(totalMinutes / 60) }} 小时</text>
+      </view>
+      <view class="add-btn" hover-class="press" @tap="openAdd">
+        <text class="add-plus">＋</text>
+        <text class="add-text">添加课程</text>
+      </view>
+    </view>
+
+    <view class="week-card">
+      <view class="week-nav">
+        <text class="nav-arrow" @tap="shiftWeek(-1)">‹</text>
+        <text class="week-range">{{ rangeLabel }}</text>
+        <text class="nav-arrow" @tap="shiftWeek(1)">›</text>
+      </view>
+      <view class="week-days">
+        <view
+          v-for="day in weekDays"
+          :key="day.weekday"
+          class="day"
+          :class="{ 'day--active': day.weekday === selectedDay, 'day--today': day.isToday }"
+          @tap="selectedDay = day.weekday"
+        >
+          <text class="day-label">{{ day.label }}</text>
+          <text class="day-date">{{ day.date }}</text>
+          <view class="day-dot" :class="{ 'day-dot--on': countOn(day.weekday) > 0 }" />
+        </view>
+      </view>
+    </view>
+
+    <scroll-view scroll-x class="teacher-scroll" :show-scrollbar="false">
+      <view class="teacher-row">
+        <view
+          class="teacher-chip"
+          :class="{ 'teacher-chip--on': teacher === '全部老师' }"
+          @tap="teacher = '全部老师'"
+        >
+          <text>全部老师</text>
+          <text class="chip-count">{{ state.lessons.length }}</text>
+        </view>
+        <view
+          v-for="item in state.teachers"
+          :key="item.id"
+          class="teacher-chip"
+          :class="{ 'teacher-chip--on': teacher === item.name }"
+          @tap="teacher = item.name"
+        >
+          <text>{{ item.name }}</text>
+          <text class="chip-count">{{ teacherCounts[item.name] || 0 }}</text>
+        </view>
+      </view>
+    </scroll-view>
+
+    <view class="section-head">
+      <text class="section-title">{{ WEEK_LABELS[selectedDay - 1] }}的课</text>
+      <text class="section-hint">{{ dayLessons.length }} 节 · 点课程查看详情</text>
+    </view>
+
+    <view v-if="dayLessons.length === 0" class="empty">
+      <text class="empty-mark">—</text>
+      <text class="empty-title">这天还没有排课</text>
+      <text class="empty-sub">点右上角「添加课程」安排一节课</text>
+    </view>
+
+    <view v-else class="lesson-list">
+      <view
+        v-for="lesson in dayLessons"
+        :key="lesson.id"
+        class="lesson"
+        hover-class="lesson--pressed"
+        @tap="openLesson(lesson)"
+      >
+        <view class="lesson-time">
+          <text class="time-start">{{ lesson.start }}</text>
+          <text class="time-end">{{ lesson.end }}</text>
+        </view>
+        <view class="lesson-rule" :style="{ backgroundColor: colorHex[lesson.color] || colorHex.teal }" />
+        <view class="lesson-body">
+          <view class="lesson-top">
+            <text class="student">{{ lesson.studentName }}</text>
+            <text class="course">{{ lesson.course }}</text>
+          </view>
+          <text class="lesson-meta">{{ lesson.teacher }} · {{ lesson.room }} · {{ gradeLabels[lesson.grade] || lesson.grade }}</text>
+          <view class="lesson-foot">
+            <view class="status" :class="`status--${lesson.attendance}`">
+              <view class="status-dot" />
+              <text>{{ statusLabels[lesson.attendance] }}</text>
+            </view>
+            <text class="remain">余 {{ lesson.remainingHours }} 课时</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view class="week-overview">
+      <text class="section-title">本周概览</text>
+      <view class="overview-row">
+        <view v-for="day in dayCounts" :key="day.weekday" class="overview-col">
+          <view class="overview-bar-wrap">
+            <view
+              class="overview-bar"
+              :class="{ 'overview-bar--active': day.weekday === selectedDay }"
+              :style="{ height: `${Math.min(88, day.count * 22 + 8)}rpx` }"
+            />
+          </view>
+          <text class="overview-count">{{ day.count }}</text>
+          <text class="overview-label">{{ day.label.slice(1) }}</text>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="showAdd" class="mask" @tap="showAdd = false">
+      <view class="sheet" @tap.stop>
+        <view class="sheet-head">
+          <text class="sheet-title">添加课程</text>
+          <text class="close" @tap="showAdd = false">关闭</text>
+        </view>
+        <picker :range="students" range-key="name" @change="selectStudent(Number($event.detail.value))">
+          <view class="field picker">{{ form.studentName || "选择学员" }}</view>
+        </picker>
+        <view class="field-grid">
+          <picker :range="COURSES" @change="selectPicker('course', Number($event.detail.value), COURSES)">
+            <view class="field picker">{{ form.course }}</view>
+          </picker>
+          <picker
+            v-if="state.teachers.length"
+            :range="state.teachers"
+            range-key="name"
+            @change="selectTeacher(Number($event.detail.value))"
+          >
+            <view class="field picker">{{ form.teacherName || "选择老师" }}</view>
+          </picker>
+        </view>
+        <view class="field-grid">
+          <picker :range="ROOMS" @change="selectPicker('room', Number($event.detail.value), ROOMS)">
+            <view class="field picker">{{ form.room }}</view>
+          </picker>
+          <picker :range="WEEK_LABELS" @change="form.weekday = Number($event.detail.value) + 1">
+            <view class="field picker">{{ WEEK_LABELS[form.weekday - 1] }}</view>
+          </picker>
+        </view>
+        <view class="field-grid">
+          <picker mode="time" :value="form.start" @change="form.start = $event.detail.value">
+            <view class="field picker">开始 {{ form.start }}</view>
+          </picker>
+          <picker mode="time" :value="form.end" @change="form.end = $event.detail.value">
+            <view class="field picker">结束 {{ form.end }}</view>
+          </picker>
+        </view>
+        <view class="field-grid">
+          <picker :range="REPEAT_OPTIONS" @change="form.repeatWeeks = REPEAT_OPTIONS[Number($event.detail.value)]">
+            <view class="field picker">连续 {{ form.repeatWeeks }} 周</view>
+          </picker>
+        </view>
+        <view class="sheet-actions">
+          <button class="ghost" @tap="showAdd = false">取消</button>
+          <button class="primary" :disabled="saving" @tap="submit">加入课表</button>
+        </view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<style lang="scss" scoped>
+@import "@/styles/tokens.scss";
+
+.page {
+  min-height: 100vh;
+  padding: 36rpx $hm-space calc(56rpx + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  background-color: $hm-paper;
+  background-image: linear-gradient(to bottom, rgba(34, 48, 42, 0.03) 1rpx, transparent 1rpx);
+  background-size: 100% 64rpx;
+}
+
+.masthead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+.masthead-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.eyebrow {
+  margin-bottom: 8rpx;
+  font-size: 21rpx;
+  letter-spacing: 7rpx;
+  color: $hm-primary-strong;
+}
+
+.title {
+  font-family: $hm-serif;
+  font-size: 52rpx;
+  font-weight: 700;
+  line-height: 1.15;
+  color: $hm-ink;
+}
+
+.subtitle {
+  margin-top: 10rpx;
+  font-size: 22rpx;
+  color: rgba(34, 48, 42, 0.55);
+}
+
+.add-btn {
+  display: flex;
+  align-items: center;
+  margin-top: 6rpx;
+  padding: 12rpx 18rpx;
+  border: 1rpx solid $hm-primary-strong;
+  border-radius: 4rpx;
+  color: $hm-primary-strong;
+}
+
+.press {
+  opacity: 0.7;
+}
+
+.add-plus {
+  margin-right: 4rpx;
+  font-size: 26rpx;
+}
+
+.add-text {
+  font-size: 22rpx;
+  letter-spacing: 1rpx;
+}
+
+.week-card {
+  margin-top: 30rpx;
+  border-top: 1rpx solid $hm-rule;
+  border-bottom: 1rpx solid $hm-rule;
+}
+
+.week-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16rpx 4rpx 8rpx;
+}
+
+.nav-arrow {
+  width: 56rpx;
+  height: 44rpx;
+  line-height: 40rpx;
+  text-align: center;
+  font-family: $hm-serif;
+  font-size: 40rpx;
+  color: $hm-muted;
+}
+
+.week-range {
+  font-size: 23rpx;
+  letter-spacing: 2rpx;
+  color: rgba(34, 48, 42, 0.68);
+}
+
+.week-days {
+  display: flex;
+  padding-bottom: 14rpx;
+}
+
+.day {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  padding: 10rpx 0 6rpx;
+  border-radius: 6rpx;
+}
+
+.day--active {
+  background: $hm-primary-strong;
+}
+
+.day--active .day-label,
+.day--active .day-date {
+  color: #f7f3e8;
+}
+
+.day--today .day-label {
+  color: $hm-primary-strong;
+}
+
+.day--today.day--active .day-label {
+  color: #f7f3e8;
+}
+
+.day-label {
+  font-size: 22rpx;
+  color: $hm-muted;
+}
+
+.day-date {
+  margin-top: 4rpx;
+  font-family: $hm-serif;
+  font-size: 24rpx;
+  font-weight: 700;
+  color: $hm-ink;
+}
+
+.day-dot {
+  width: 6rpx;
+  height: 6rpx;
+  margin-top: 8rpx;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.day-dot--on {
+  background: $hm-accent;
+}
+
+.teacher-scroll {
+  margin-top: 22rpx;
+  white-space: nowrap;
+}
+
+.teacher-row {
+  display: inline-flex;
+  gap: 12rpx;
+}
+
+.teacher-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 10rpx 18rpx;
+  border: 1rpx solid $hm-rule;
+  border-radius: 999rpx;
+  background: rgba(255, 255, 255, 0.42);
+  color: rgba(34, 48, 42, 0.64);
+  font-size: 22rpx;
+}
+
+.teacher-chip--on {
+  border-color: $hm-primary-strong;
+  background: rgba(15, 118, 110, 0.08);
+  color: $hm-primary-strong;
+}
+
+.chip-count {
+  margin-left: 8rpx;
+  font-size: 19rpx;
+  color: rgba(34, 48, 42, 0.42);
+}
+
+.teacher-chip--on .chip-count {
+  color: $hm-primary-strong;
+}
+
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 36rpx 2rpx 16rpx;
+}
+
+.section-title {
+  font-family: $hm-serif;
+  font-size: 30rpx;
+  font-weight: 700;
+  letter-spacing: 2rpx;
+  color: $hm-ink;
+}
+
+.section-hint {
+  font-size: 21rpx;
+  color: rgba(34, 48, 42, 0.45);
+}
+
+.lesson-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+}
+
+.lesson {
+  display: flex;
+  align-items: stretch;
+  padding: 20rpx 20rpx 20rpx 0;
+  background: rgba(255, 255, 255, 0.44);
+  border: 1rpx solid $hm-rule;
+  border-radius: 8rpx;
+}
+
+.lesson--pressed {
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.lesson-time {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 122rpx;
+  flex-shrink: 0;
+}
+
+.time-start {
+  font-family: $hm-serif;
+  font-size: 30rpx;
+  font-weight: 700;
+  color: $hm-ink;
+}
+
+.time-end {
+  margin-top: 2rpx;
+  font-size: 20rpx;
+  color: rgba(34, 48, 42, 0.46);
+}
+
+.lesson-rule {
+  width: 5rpx;
+  margin: 4rpx 18rpx 4rpx 0;
+  border-radius: 3rpx;
+}
+
+.lesson-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.lesson-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+}
+
+.student {
+  font-size: 29rpx;
+  font-weight: 600;
+  color: $hm-ink;
+}
+
+.course {
+  flex-shrink: 0;
+  padding: 4rpx 12rpx;
+  border: 1rpx solid $hm-rule;
+  border-radius: 4rpx;
+  font-size: 19rpx;
+  color: rgba(34, 48, 42, 0.6);
+}
+
+.lesson-meta {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 21rpx;
+  color: rgba(34, 48, 42, 0.5);
+}
+
+.lesson-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 12rpx;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  font-size: 20rpx;
+  color: rgba(34, 48, 42, 0.52);
+}
+
+.status-dot {
+  width: 10rpx;
+  height: 10rpx;
+  margin-right: 8rpx;
+  border-radius: 50%;
+  background: $hm-accent;
+}
+
+.status--present .status-dot {
+  background: #0f766e;
+}
+
+.status--leave .status-dot {
+  background: #b45309;
+}
+
+.status--absent .status-dot {
+  background: $hm-danger;
+}
+
+.remain {
+  font-size: 20rpx;
+  color: rgba(34, 48, 42, 0.46);
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 56rpx 0 48rpx;
+  border: 1rpx dashed $hm-rule;
+  border-radius: 8rpx;
+}
+
+.empty-mark {
+  font-family: $hm-serif;
+  font-size: 40rpx;
+  color: rgba(34, 48, 42, 0.3);
+}
+
+.empty-title {
+  margin-top: 8rpx;
+  font-size: 26rpx;
+  color: $hm-ink;
+}
+
+.empty-sub {
+  margin-top: 6rpx;
+  font-size: 21rpx;
+  color: rgba(34, 48, 42, 0.45);
+}
+
+.week-overview {
+  margin-top: 38rpx;
+  padding-top: 24rpx;
+  border-top: 1rpx solid $hm-rule;
+}
+
+.overview-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-top: 18rpx;
+}
+
+.overview-col {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+}
+
+.overview-bar-wrap {
+  display: flex;
+  align-items: flex-end;
+  height: 92rpx;
+}
+
+.overview-bar {
+  width: 22rpx;
+  border-radius: 3rpx 3rpx 0 0;
+  background: rgba(15, 118, 110, 0.18);
+}
+
+.overview-bar--active {
+  background: $hm-primary-strong;
+}
+
+.overview-count {
+  margin-top: 6rpx;
+  font-family: $hm-serif;
+  font-size: 22rpx;
+  font-weight: 700;
+  color: $hm-ink;
+}
+
+.overview-label {
+  font-size: 18rpx;
+  color: rgba(34, 48, 42, 0.45);
+}
+
+.mask {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: flex-end;
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.sheet {
+  width: 100%;
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 30rpx 24rpx calc(30rpx + env(safe-area-inset-bottom));
+  box-sizing: border-box;
+  border-radius: 24rpx 24rpx 0 0;
+  background: $hm-paper;
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 22rpx;
+}
+
+.sheet-title {
+  font-family: $hm-serif;
+  font-size: 34rpx;
+  font-weight: 700;
+  color: $hm-ink;
+}
+
+.close {
+  font-size: 23rpx;
+  color: $hm-primary-strong;
+}
+
+.field {
+  display: block;
+  width: 100%;
+  height: 84rpx;
+  margin-bottom: 14rpx;
+  padding: 0 20rpx;
+  box-sizing: border-box;
+  border: 1rpx solid $hm-rule;
+  border-radius: 6rpx;
+  background: rgba(255, 255, 255, 0.55);
+  font-size: 26rpx;
+  line-height: 84rpx;
+  color: $hm-ink;
+}
+
+.picker {
+  text-align: center;
+}
+
+.field-grid {
+  display: flex;
+  gap: 10rpx;
+}
+
+.field-grid picker {
+  flex: 1;
+}
+
+.sheet-actions {
+  display: flex;
+  gap: 14rpx;
+  margin-top: 10rpx;
+}
+
+.sheet-actions button {
+  flex: 1;
+  font-size: 25rpx;
+}
+
+.ghost {
+  border: 1rpx solid $hm-rule;
+  background: transparent;
+  color: $hm-primary-strong;
+}
+
+.primary {
+  background: $hm-primary-strong;
+  color: #f7f3e8;
+}
+</style>

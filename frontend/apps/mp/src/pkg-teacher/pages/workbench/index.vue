@@ -24,6 +24,7 @@ type ActionKey =
   | "staff"
   | "materials"
   | "recording"
+  | "schedule"
   | "classes"
   | "notices"
   | "board"
@@ -89,6 +90,7 @@ const actions = computed<ActionItem[]>(() => {
     { key: "students", title: "学员档案", desc: "分组、跟进、回访", icon: "学" },
     { key: "materials", title: "资料库", desc: "讲义、真题、分组可见", icon: "料" },
     { key: "recording", title: "录播反馈", desc: "练习、笔记逐份反馈", icon: "播" },
+    { key: "schedule", title: "排课表", desc: "周课表、点名、课堂记录", icon: "排" },
     { key: "classes", title: "班课", desc: "班级、成员、出勤", icon: "班" },
     { key: "notices", title: "通知", desc: "发布通知、回执、催办", icon: "知" },
     { key: "board", title: "看板", desc: "客户结构、交付、待办", icon: "看" },
@@ -153,6 +155,7 @@ function go(key: ActionKey): void {
     staff: "/pkg-teacher/pages/staff/index",
     materials: "/pkg-teacher/pages/materials/index",
     recording: "/pkg-teacher/pages/recording/index",
+    schedule: "/pkg-teacher/pages/schedule/index",
     classes: "/pkg-teacher/pages/classes/index",
     notices: "/pkg-teacher/pages/notices/index",
     board: "/pkg-teacher/pages/board/index",

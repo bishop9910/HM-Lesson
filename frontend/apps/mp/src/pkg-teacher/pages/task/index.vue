@@ -29,6 +29,7 @@ interface Task {
   id: string;
   title: string;
   description: string;
+  file_ids: string[];
   type: string;
   status: string;
   due_at?: string;
@@ -235,6 +236,9 @@ onLoad((options) => {
           <text>截止 {{ fmt(task.due_at) }}</text>
         </view>
         <text v-if="task.description" class="desc">{{ task.description }}</text>
+        <view v-if="task.file_ids?.length" class="images">
+          <image v-for="f in task.file_ids" :key="f" :src="f" mode="aspectFill" class="thumb" @tap="preview(task.file_ids, f)" />
+        </view>
         <view class="stats">
           <view class="stat"><text class="num">{{ stats?.assigned }}</text><text class="lbl">下发</text></view>
           <view class="stat"><text class="num">{{ stats?.submitted }}</text><text class="lbl">已交</text></view>

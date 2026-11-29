@@ -16,6 +16,7 @@ type taskDTO struct {
 	ID             string   `json:"id"`
 	Title          string   `json:"title"`
 	Description    string   `json:"description"`
+	FileIDs        []string `json:"file_ids"`
 	Type           string   `json:"type"`
 	CourseType     string   `json:"course_type"`
 	Grades         []string `json:"grades"`
@@ -46,6 +47,7 @@ type assignmentDTO struct {
 	TaskTitle     string          `json:"task_title"`
 	TaskType      string          `json:"task_type"`
 	TaskDesc      string          `json:"task_description,omitempty"`
+	TaskFileIDs   []string        `json:"task_file_ids"`
 	StudentID     string          `json:"student_id,omitempty"`
 	StudentName   string          `json:"student_name,omitempty"`
 	Status        string          `json:"status"`
@@ -77,8 +79,12 @@ func toTaskDTO(t biz.Task) taskDTO {
 	if grades == nil {
 		grades = []string{}
 	}
+	files := t.FileIDs
+	if files == nil {
+		files = []string{}
+	}
 	return taskDTO{
-		ID: t.ID, Title: t.Title, Description: t.Description, Type: t.Type, Status: t.Status,
+		ID: t.ID, Title: t.Title, Description: t.Description, FileIDs: files, Type: t.Type, Status: t.Status,
 		CourseType: t.CourseType, Grades: grades,
 		DueAt: fmtTime(t.DueAt), PublishedAt: fmtTime(t.PublishedAt),
 		CreatedAt:     t.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
@@ -99,7 +105,8 @@ func toSubmissionDTO(s biz.Submission) submissionDTO {
 func toAssignmentDTO(a biz.TaskAssignment) assignmentDTO {
 	d := assignmentDTO{
 		ID: a.ID, TaskID: a.TaskID, TaskTitle: a.TaskTitle, TaskType: a.TaskType, TaskDesc: a.TaskDesc,
-		StudentID: a.StudentID, StudentName: a.StudentName, Status: a.Status,
+		TaskFileIDs: a.TaskFiles,
+		StudentID:   a.StudentID, StudentName: a.StudentName, Status: a.Status,
 		DueAt: fmtTime(a.DueAt), SubmittedAt: fmtTime(a.SubmittedAt), ReviewedAt: fmtTime(a.ReviewedAt),
 		Score: a.Score, Comment: a.Comment, ReturnReason: a.ReturnReason, ReviewFileIDs: a.ReviewFileIDs,
 	}
@@ -148,6 +155,7 @@ func (s *Server) ListTasks(ctx khttp.Context) error {
 type createTaskRequest struct {
 	Title       string   `json:"title"`
 	Description string   `json:"description"`
+	FileIDs     []string `json:"file_ids"`
 	Type        string   `json:"type"`
 	CourseType  string   `json:"course_type"`
 	Grades      []string `json:"grades"`
@@ -167,7 +175,7 @@ func (s *Server) CreateTask(ctx khttp.Context) error {
 	if perr != nil {
 		return fail(ctx, http.StatusBadRequest, "INVALID_DUE_AT", "截止时间格式错误")
 	}
-	t, err := s.tasks.Create(ctx, staff.ID, req.Title, req.Description, req.Type, req.CourseType, req.Grades, &due)
+	t, err := s.tasks.Create(ctx, staff.ID, req.Title, req.Description, req.Type, req.CourseType, req.Grades, req.FileIDs, &due)
 	if err != nil {
 		return mapTaskError(ctx, err)
 	}

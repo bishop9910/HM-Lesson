@@ -1,0 +1,230 @@
+package service
+
+import (
+	"errors"
+	"net/http"
+	"time"
+
+	khttp "github.com/go-kratos/kratos/v3/transport/http"
+
+	"github.com/bishop9910/hm-lesson/backend/internal/biz"
+)
+
+type scheduleDTO struct {
+	ID              string                 `json:"id"`
+	StudentID       string                 `json:"student_id"`
+	StudentName     string                 `json:"student_name"`
+	Grade           string                 `json:"grade"`
+	Course          string                 `json:"course"`
+	TeacherID       string                 `json:"teacher_id"`
+	TeacherName     string                 `json:"teacher_name"`
+	Date            string                 `json:"date"`
+	StartTime       string                 `json:"start_time"`
+	EndTime         string                 `json:"end_time"`
+	Room            string                 `json:"room"`
+	Color           string                 `json:"color"`
+	Attendance      string                 `json:"attendance"`
+	Rating          string                 `json:"rating"`
+	Note            string                 `json:"note"`
+	Photos          []string               `json:"photos"`
+	Homework        []biz.ScheduleHomework `json:"homework"`
+	ExtraAttendance []biz.ExtraAttendance  `json:"extra_attendance"`
+	RemainingHours  float64                `json:"remaining_hours"`
+	Consumed        bool                   `json:"consumed"`
+	ConsumeNote     string                 `json:"consume_note,omitempty"`
+	ConsumedAt      string                 `json:"consumed_at,omitempty"`
+}
+
+func toScheduleDTO(s biz.Schedule) scheduleDTO {
+	photos := s.Photos
+	if photos == nil {
+		photos = []string{}
+	}
+	homework := s.Homework
+	if homework == nil {
+		homework = []biz.ScheduleHomework{}
+	}
+	extra := s.ExtraAttendance
+	if extra == nil {
+		extra = []biz.ExtraAttendance{}
+	}
+	consumedAt := ""
+	if s.ConsumedAt != nil {
+		consumedAt = s.ConsumedAt.UTC().Format(time.RFC3339)
+	}
+	consumed := s.LessonLedgerID != ""
+	consumeNote := ""
+	if s.Attendance == biz.AttendancePresent && !consumed {
+		consumeNote = "未扣课时（余额不足或账户已过期）"
+	}
+	return scheduleDTO{
+		ID: s.ID, StudentID: s.StudentID, StudentName: s.StudentName, Grade: s.Grade,
+		Course: s.Course, TeacherID: s.TeacherID, TeacherName: s.TeacherName,
+		Date: s.Date, StartTime: s.StartTime, EndTime: s.EndTime, Room: s.Room,
+		Color: s.Color, Attendance: s.Attendance, Rating: s.Rating, Note: s.Note,
+		Photos: photos, Homework: homework, ExtraAttendance: extra,
+		RemainingHours: s.RemainingHours, Consumed: consumed,
+		ConsumeNote: consumeNote, ConsumedAt: consumedAt,
+	}
+}
+
+var scheduleCST = time.FixedZone("CST", 8*3600)
+
+func currentWeekRange(now time.Time) (string, string) {
+	local := now.In(scheduleCST)
+	offset := (int(local.Weekday()) + 6) % 7
+	monday := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, scheduleCST).AddDate(0, 0, -offset)
+	return monday.Format("2006-01-02"), monday.AddDate(0, 0, 6).Format("2006-01-02")
+}
+
+func (s *Server) ListSchedules(ctx khttp.Context) error {
+	if _, err := s.requireStaff(ctx, false); err != nil {
+		return err
+	}
+	from := ctx.Query().Get("from")
+	to := ctx.Query().Get("to")
+	if from == "" || to == "" {
+		from, to = currentWeekRange(time.Now())
+	}
+	items, err := s.schedules.List(ctx, biz.ScheduleFilter{
+		From: from, To: to,
+		TeacherID: ctx.Query().Get("teacher_id"),
+		StudentID: ctx.Query().Get("student_id"),
+	})
+	if err != nil {
+		return mapScheduleError(ctx, err)
+	}
+	out := make([]scheduleDTO, 0, len(items))
+	for _, it := range items {
+		out = append(out, toScheduleDTO(it))
+	}
+	return ctx.JSON(http.StatusOK, map[string]any{"items": out})
+}
+
+func (s *Server) GetSchedule(ctx khttp.Context) error {
+	if _, err := s.requireStaff(ctx, false); err != nil {
+		return err
+	}
+	item, err := s.schedules.Get(ctx, ctx.Vars().Get("id"))
+	if err != nil {
+		return mapScheduleError(ctx, err)
+	}
+	return ctx.JSON(http.StatusOK, map[string]any{"schedule": toScheduleDTO(*item)})
+}
+
+type scheduleTeacherDTO struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+func (s *Server) ListScheduleTeachers(ctx khttp.Context) error {
+	if _, err := s.requireStaff(ctx, false); err != nil {
+		return err
+	}
+	items, err := s.schedules.Teachers(ctx)
+	if err != nil {
+		return mapScheduleError(ctx, err)
+	}
+	out := make([]scheduleTeacherDTO, 0, len(items))
+	for _, it := range items {
+		out = append(out, scheduleTeacherDTO{ID: it.ID, Name: it.Name})
+	}
+	return ctx.JSON(http.StatusOK, map[string]any{"items": out})
+}
+
+type createScheduleRequest struct {
+	StudentID   string `json:"student_id"`
+	Course      string `json:"course"`
+	TeacherID   string `json:"teacher_id"`
+	Date        string `json:"date"`
+	StartTime   string `json:"start_time"`
+	EndTime     string `json:"end_time"`
+	Room        string `json:"room"`
+	Color       string `json:"color"`
+	RepeatWeeks int    `json:"repeat_weeks"`
+}
+
+func (s *Server) CreateSchedule(ctx khttp.Context) error {
+	actor, err := s.requireStaff(ctx, false)
+	if err != nil {
+		return err
+	}
+	var req createScheduleRequest
+	if err := ctx.Bind(&req); err != nil {
+		return fail(ctx, http.StatusBadRequest, "BAD_REQUEST", "请求格式错误")
+	}
+	created, err := s.schedules.Create(ctx, actor.ID, biz.CreateScheduleInput{
+		StudentID: req.StudentID, Course: req.Course, TeacherID: req.TeacherID,
+		Date: req.Date, StartTime: req.StartTime, EndTime: req.EndTime,
+		Room: req.Room, Color: req.Color, RepeatWeeks: req.RepeatWeeks,
+	})
+	if err != nil {
+		return mapScheduleError(ctx, err)
+	}
+	out := make([]scheduleDTO, 0, len(created))
+	for _, item := range created {
+		out = append(out, toScheduleDTO(item))
+	}
+	return ctx.JSON(http.StatusCreated, map[string]any{"items": out, "created": len(out)})
+}
+
+type updateScheduleRequest struct {
+	Course          *string                 `json:"course"`
+	TeacherID       *string                 `json:"teacher_id"`
+	Date            *string                 `json:"date"`
+	StartTime       *string                 `json:"start_time"`
+	EndTime         *string                 `json:"end_time"`
+	Room            *string                 `json:"room"`
+	Color           *string                 `json:"color"`
+	Attendance      *string                 `json:"attendance"`
+	Rating          *string                 `json:"rating"`
+	Note            *string                 `json:"note"`
+	Photos          *[]string               `json:"photos"`
+	Homework        *[]biz.ScheduleHomework `json:"homework"`
+	ExtraAttendance *[]biz.ExtraAttendance  `json:"extra_attendance"`
+}
+
+func (s *Server) UpdateSchedule(ctx khttp.Context) error {
+	actor, err := s.requireStaff(ctx, false)
+	if err != nil {
+		return err
+	}
+	var req updateScheduleRequest
+	if err := ctx.Bind(&req); err != nil {
+		return fail(ctx, http.StatusBadRequest, "BAD_REQUEST", "请求格式错误")
+	}
+	updated, err := s.schedules.Update(ctx, actor.ID, ctx.Vars().Get("id"), biz.UpdateScheduleInput{
+		Course: req.Course, TeacherID: req.TeacherID, Date: req.Date,
+		StartTime: req.StartTime, EndTime: req.EndTime, Room: req.Room,
+		Color: req.Color, Attendance: req.Attendance, Rating: req.Rating,
+		Note: req.Note, Photos: req.Photos, Homework: req.Homework,
+		ExtraAttendance: req.ExtraAttendance,
+	})
+	if err != nil {
+		return mapScheduleError(ctx, err)
+	}
+	return ctx.JSON(http.StatusOK, map[string]any{"schedule": toScheduleDTO(*updated)})
+}
+
+func (s *Server) DeleteSchedule(ctx khttp.Context) error {
+	if _, err := s.requireStaff(ctx, false); err != nil {
+		return err
+	}
+	if err := s.schedules.Delete(ctx, ctx.Vars().Get("id")); err != nil {
+		return mapScheduleError(ctx, err)
+	}
+	return ctx.JSON(http.StatusOK, map[string]any{"status": "ok"})
+}
+
+func mapScheduleError(ctx khttp.Context, err error) error {
+	switch {
+	case errors.Is(err, biz.ErrScheduleNotFound):
+		return fail(ctx, http.StatusNotFound, "SCHEDULE_NOT_FOUND", "课程不存在")
+	case errors.Is(err, biz.ErrScheduleConflict):
+		return fail(ctx, http.StatusConflict, "SCHEDULE_CONFLICT", "该学员或老师在这个时间段已有课")
+	case errors.Is(err, biz.ErrInvalidSchedule):
+		return fail(ctx, http.StatusBadRequest, "INVALID_SCHEDULE", "排课参数不合法")
+	default:
+		return fail(ctx, http.StatusInternalServerError, "INTERNAL", "排课操作失败")
+	}
+}

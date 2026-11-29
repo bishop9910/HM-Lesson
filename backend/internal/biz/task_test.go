@@ -108,7 +108,7 @@ func TestTaskCreateValidation(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := &fakeTaskRepo{}
-			_, err := NewTaskUsecase(repo).Create(context.Background(), "staff-1", tc.title, "", tc.typ, "", nil, tc.due)
+			_, err := NewTaskUsecase(repo).Create(context.Background(), "staff-1", tc.title, "", tc.typ, "", nil, nil, tc.due)
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("err=%v want=%v", err, tc.want)
 			}

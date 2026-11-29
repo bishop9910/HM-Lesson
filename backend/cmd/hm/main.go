@@ -127,6 +127,13 @@ func main() {
 	router.GET("/api/v1/recording-submissions", authSrv.ListRecordingSubmissions)
 	router.PATCH("/api/v1/recording-submissions/{id}/review", authSrv.ReviewRecordingSubmission)
 	router.DELETE("/api/v1/recording-submissions/{id}", authSrv.DeleteRecordingSubmission)
+	// M10-D：教师排课表（按日期的一节课，点名/作业/课堂记录）。
+	router.GET("/api/v1/schedules", authSrv.ListSchedules)
+	router.POST("/api/v1/schedules", authSrv.CreateSchedule)
+	router.GET("/api/v1/schedules/teachers", authSrv.ListScheduleTeachers)
+	router.GET("/api/v1/schedules/{id}", authSrv.GetSchedule)
+	router.PATCH("/api/v1/schedules/{id}", authSrv.UpdateSchedule)
+	router.DELETE("/api/v1/schedules/{id}", authSrv.DeleteSchedule)
 	router.GET("/api/v1/portal/tasks", authSrv.PortalTasks)
 	router.GET("/api/v1/portal/tasks/{id}", authSrv.PortalTask)
 	router.POST("/api/v1/portal/tasks/{id}/submit", authSrv.PortalSubmit)
@@ -245,7 +252,7 @@ func main() {
 func buildServices(cfg conf.Config, logger *slog.Logger) (*service.Server, *biz.SubscriptionUsecase, *biz.NoticeUsecase, *gorm.DB) {
 	if cfg.DBDSN == "" {
 		logger.Warn("HM_DB_DSN 未配置，仅健康检查可用；登录/成员接口返回 503")
-		return service.New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil), nil, nil, nil
+		return service.New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil), nil, nil, nil
 	}
 	db, err := data.Open(cfg.DBDSN)
 	if err != nil {
@@ -297,6 +304,7 @@ func buildServices(cfg conf.Config, logger *slog.Logger) (*service.Server, *biz.
 	bookings := biz.NewBookingUsecase(data.NewBookingRepo(db), cfg.LessonHoursPerSession)
 	lessons := biz.NewLessonUsecase(data.NewLessonRepo(db))
 	learning := biz.NewLearningUsecase(data.NewLearningRepo(db))
+	schedules := biz.NewScheduleUsecase(data.NewScheduleRepo(db))
 	materials := biz.NewMaterialUsecase(data.NewMaterialRepo(db))
 	// 资料分类与分组矩阵按蓝本表 7 幂等补齐（owner 改过的不覆盖）。
 	if created, merr := materials.EnsureDefaults(context.Background()); merr != nil {
@@ -306,7 +314,7 @@ func buildServices(cfg conf.Config, logger *slog.Logger) (*service.Server, *biz.
 	}
 	classes := biz.NewClassUsecase(data.NewClassRepo(db))
 	notices := biz.NewNoticeUsecase(data.NewNoticeRepo(db))
-	return service.New(uc, dashboard, bind, crm, importUC, tasks, subs, bookings, lessons, learning, materials,
+	return service.New(uc, dashboard, bind, crm, importUC, tasks, subs, bookings, lessons, learning, schedules, materials,
 		biz.NewOpsUsecase(data.NewOpsRepo(db)), classes, notices, issuer), subs, notices, db
 }
 

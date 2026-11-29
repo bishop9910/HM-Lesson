@@ -1,0 +1,374 @@
+package data
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"math"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/bishop9910/hm-lesson/backend/internal/biz"
+)
+
+type scheduleRepo struct {
+	db *gorm.DB
+}
+
+func NewScheduleRepo(db *gorm.DB) biz.ScheduleRepo { return &scheduleRepo{db: db} }
+
+type scheduleRow struct {
+	ID              string
+	StudentID       string
+	StudentName     string
+	Grade           string
+	Course          string
+	TeacherID       sql.NullString
+	TeacherName     sql.NullString
+	Date            time.Time
+	StartTime       string
+	EndTime         string
+	Room            string
+	Color           string
+	Attendance      string
+	Rating          string
+	Note            string
+	Photos          sql.NullString
+	Homework        sql.NullString
+	ExtraAttendance sql.NullString
+	RemainingHours  float64
+	LessonLedgerID  sql.NullString
+	ConsumedAt      sql.NullTime
+	CreatedBy       string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
+const scheduleSelect = `
+SELECT cs.id, cs.student_id, s.name AS student_name, s.grade, cs.course,
+       cs.teacher_id, st.name AS teacher_name,
+       cs.schedule_date, cs.start_time, cs.end_time, cs.room, cs.color,
+       cs.attendance, cs.rating, cs.note, cs.photos, cs.homework, cs.extra_attendance,
+       (SELECT COALESCE(SUM(la.balance_hours),0) FROM lesson_accounts la
+         WHERE la.student_id = cs.student_id AND la.status = 'active') AS remaining_hours,
+       cs.lesson_ledger_id, cs.consumed_at,
+       cs.created_by, cs.created_at, cs.updated_at
+FROM course_schedules cs
+JOIN students s ON s.id = cs.student_id
+LEFT JOIN staff st ON st.id = cs.teacher_id`
+
+func (r *scheduleRepo) List(ctx context.Context, f biz.ScheduleFilter) ([]biz.Schedule, error) {
+	q := scheduleSelect + ` WHERE cs.status = 'active' AND cs.schedule_date BETWEEN ? AND ?`
+	args := []any{f.From, f.To}
+	if f.TeacherID != "" {
+		q += ` AND cs.teacher_id = ?`
+		args = append(args, f.TeacherID)
+	}
+	if f.StudentID != "" {
+		q += ` AND cs.student_id = ?`
+		args = append(args, f.StudentID)
+	}
+	q += ` ORDER BY cs.schedule_date ASC, cs.start_time ASC LIMIT 500`
+	var rows []scheduleRow
+	if err := r.db.WithContext(ctx).Raw(q, args...).Scan(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]biz.Schedule, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.toBiz())
+	}
+	return out, nil
+}
+
+func (r *scheduleRepo) Get(ctx context.Context, id string) (*biz.Schedule, error) {
+	var rows []scheduleRow
+	err := r.db.WithContext(ctx).Raw(scheduleSelect+` WHERE cs.id = ?`, id).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, biz.ErrScheduleNotFound
+	}
+	s := rows[0].toBiz()
+	return &s, nil
+}
+
+func (r *scheduleRepo) CreateMany(ctx context.Context, items []*biz.Schedule) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, s := range items {
+			photos, _ := json.Marshal(s.Photos)
+			homework, _ := json.Marshal(s.Homework)
+			extra, _ := json.Marshal(s.ExtraAttendance)
+			var teacherID any
+			if s.TeacherID != "" {
+				teacherID = s.TeacherID
+			}
+			if err := tx.Exec(`
+INSERT INTO course_schedules
+ (id, student_id, course, teacher_id, schedule_date, start_time, end_time, room, color,
+  attendance, rating, note, photos, homework, extra_attendance, status, created_by)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'active',?)`,
+				s.ID, s.StudentID, s.Course, teacherID, s.Date, s.StartTime, s.EndTime, s.Room, s.Color,
+				s.Attendance, s.Rating, s.Note, string(photos), string(homework), string(extra), s.CreatedBy).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// HasConflict 判断同一学员或老师在同一时段是否已有 active 课。
+func (r *scheduleRepo) HasConflict(ctx context.Context, excludeID, studentID, teacherID, date, start, end string) (bool, error) {
+	q := `SELECT COUNT(*) FROM course_schedules
+WHERE status = 'active' AND schedule_date = ? AND start_time < ? AND end_time > ? AND (student_id = ?`
+	args := []any{date, start, end, studentID}
+	if teacherID != "" {
+		q += ` OR teacher_id = ?`
+		args = append(args, teacherID)
+	}
+	q += `)`
+	if excludeID != "" {
+		q += ` AND id <> ?`
+		args = append(args, excludeID)
+	}
+	var count int
+	if err := r.db.WithContext(ctx).Raw(q, args...).Row().Scan(&count); err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// ConsumeLesson 幂等扣 1 课时：先锁课表行，已扣过直接返回；余额不足/过期只标记出勤不扣课时。
+func (r *scheduleRepo) ConsumeLesson(ctx context.Context, scheduleID, operatorID string) (*biz.ScheduleConsume, error) {
+	var result *biz.ScheduleConsume
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var studentID string
+		var ledgerID sql.NullString
+		row := tx.Raw(`SELECT student_id, lesson_ledger_id FROM course_schedules WHERE id = ? FOR UPDATE`, scheduleID).Row()
+		if err := row.Scan(&studentID, &ledgerID); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return biz.ErrScheduleNotFound
+			}
+			return err
+		}
+		if ledgerID.Valid && ledgerID.String != "" {
+			var balance float64
+			_ = tx.Raw(`SELECT COALESCE(SUM(balance_hours),0) FROM lesson_accounts
+				WHERE student_id = ? AND status = 'active'`, studentID).Row().Scan(&balance)
+			result = &biz.ScheduleConsume{Consumed: true, LedgerID: ledgerID.String, BalanceHours: balance}
+			return nil
+		}
+		if err := tx.Exec(`INSERT IGNORE INTO lesson_accounts (student_id, purchased_hours, used_hours, balance_hours, status)
+			VALUES (?, 0, 0, 0, 'active')`, studentID).Error; err != nil {
+			return mapFKError(err)
+		}
+		var purchased, used, balance float64
+		var status string
+		var validUntil sql.NullTime
+		if err := tx.Raw(`SELECT purchased_hours, used_hours, balance_hours, status, valid_until
+			FROM lesson_accounts WHERE student_id = ? FOR UPDATE`, studentID).Row().
+			Scan(&purchased, &used, &balance, &status, &validUntil); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return biz.ErrLessonAccountNotFound
+			}
+			return err
+		}
+		reason := ""
+		if status == biz.LessonExpired || (validUntil.Valid && validUntil.Time.Before(time.Now().UTC())) {
+			reason = "课时已过期，未扣课时"
+		} else if balance < 1 {
+			reason = "课时余额不足，未扣课时"
+		}
+		if reason != "" {
+			result = &biz.ScheduleConsume{Consumed: false, BalanceHours: balance, Reason: reason}
+			return tx.Exec(`UPDATE course_schedules SET attendance = 'present' WHERE id = ?`, scheduleID).Error
+		}
+		newLedgerID := biz.NewID()
+		balanceAfter := math.Round((balance-1)*100) / 100
+		newStatus := biz.LessonActive
+		if balanceAfter <= 0 {
+			newStatus = biz.LessonExhausted
+		}
+		now := time.Now().UTC()
+		if err := tx.Exec(`INSERT INTO lesson_ledger
+			(id, student_id, type, delta_hours, balance_after, ref_type, ref_id, reason, operator_id, occurred_at)
+			VALUES (?, ?, ?, ?, ?, 'schedule', ?, ?, ?, ?)`,
+			newLedgerID, studentID, biz.LedgerConsume, -1.0, balanceAfter, scheduleID,
+			"排课点名消课", operatorID, now).Error; err != nil {
+			return err
+		}
+		if err := tx.Exec(`UPDATE lesson_accounts SET used_hours = ?, balance_hours = ?, status = ?, updated_at = NOW(3)
+			WHERE student_id = ?`, math.Round((used+1)*100)/100, balanceAfter, newStatus, studentID).Error; err != nil {
+			return err
+		}
+		if err := tx.Exec(`UPDATE course_schedules
+			SET attendance = 'present', lesson_ledger_id = ?, consumed_at = NOW(3) WHERE id = ?`,
+			newLedgerID, scheduleID).Error; err != nil {
+			return err
+		}
+		result = &biz.ScheduleConsume{Consumed: true, LedgerID: newLedgerID, BalanceHours: balanceAfter}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (r *scheduleRepo) Update(ctx context.Context, id string, in biz.UpdateScheduleInput) error {
+	if id == "" {
+		return biz.ErrScheduleNotFound
+	}
+	sets := make([]string, 0, 14)
+	args := make([]any, 0, 15)
+	add := func(expr string, v any) {
+		sets = append(sets, expr)
+		args = append(args, v)
+	}
+	if in.Course != nil {
+		add("course = ?", *in.Course)
+	}
+	if in.TeacherID != nil {
+		if *in.TeacherID == "" {
+			add("teacher_id = NULL", nil)
+			args = args[:len(args)-1]
+		} else {
+			add("teacher_id = ?", *in.TeacherID)
+		}
+	}
+	if in.Date != nil {
+		add("schedule_date = ?", *in.Date)
+	}
+	if in.StartTime != nil {
+		add("start_time = ?", *in.StartTime)
+	}
+	if in.EndTime != nil {
+		add("end_time = ?", *in.EndTime)
+	}
+	if in.Room != nil {
+		add("room = ?", strings.TrimSpace(*in.Room))
+	}
+	if in.Color != nil {
+		add("color = ?", *in.Color)
+	}
+	if in.Attendance != nil {
+		add("attendance = ?", *in.Attendance)
+	}
+	if in.Rating != nil {
+		add("rating = ?", *in.Rating)
+	}
+	if in.Note != nil {
+		add("note = ?", *in.Note)
+	}
+	if in.Photos != nil {
+		b, _ := json.Marshal(*in.Photos)
+		add("photos = ?", string(b))
+	}
+	if in.Homework != nil {
+		b, _ := json.Marshal(*in.Homework)
+		add("homework = ?", string(b))
+	}
+	if in.ExtraAttendance != nil {
+		b, _ := json.Marshal(*in.ExtraAttendance)
+		add("extra_attendance = ?", string(b))
+	}
+	if len(sets) == 0 {
+		return nil
+	}
+	args = append(args, id)
+	res := r.db.WithContext(ctx).Exec(`UPDATE course_schedules SET `+strings.Join(sets, ", ")+` WHERE id = ?`, args...)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return biz.ErrScheduleNotFound
+	}
+	return nil
+}
+
+func (r *scheduleRepo) Delete(ctx context.Context, id string) error {
+	res := r.db.WithContext(ctx).Exec(`DELETE FROM course_schedules WHERE id = ?`, id)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return biz.ErrScheduleNotFound
+	}
+	return nil
+}
+
+func (r *scheduleRepo) ListTeachers(ctx context.Context) ([]biz.ScheduleTeacher, error) {
+	var rows []struct {
+		ID   string
+		Name string
+	}
+	err := r.db.WithContext(ctx).Raw(`
+SELECT id, name FROM staff
+WHERE status = 'active' AND hidden = 0 AND deleted_at IS NULL
+ORDER BY name ASC`).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make([]biz.ScheduleTeacher, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, biz.ScheduleTeacher{ID: row.ID, Name: row.Name})
+	}
+	return out, nil
+}
+
+func (row scheduleRow) toBiz() biz.Schedule {
+	start := row.StartTime
+	if len(start) >= 5 {
+		start = start[:5]
+	}
+	end := row.EndTime
+	if len(end) >= 5 {
+		end = end[:5]
+	}
+	teacherID := ""
+	if row.TeacherID.Valid {
+		teacherID = row.TeacherID.String
+	}
+	teacherName := ""
+	if row.TeacherName.Valid {
+		teacherName = row.TeacherName.String
+	}
+	photos := decodeStrings(row.Photos)
+	homework := make([]biz.ScheduleHomework, 0)
+	if row.Homework.Valid && row.Homework.String != "" {
+		_ = json.Unmarshal([]byte(row.Homework.String), &homework)
+	}
+	extra := make([]biz.ExtraAttendance, 0)
+	if row.ExtraAttendance.Valid && row.ExtraAttendance.String != "" {
+		_ = json.Unmarshal([]byte(row.ExtraAttendance.String), &extra)
+	}
+	ledgerID := ""
+	if row.LessonLedgerID.Valid {
+		ledgerID = row.LessonLedgerID.String
+	}
+	var consumedAt *time.Time
+	if row.ConsumedAt.Valid {
+		t := row.ConsumedAt.Time
+		consumedAt = &t
+	}
+	return biz.Schedule{
+		ID: row.ID, StudentID: row.StudentID, StudentName: row.StudentName, Grade: row.Grade,
+		Course: row.Course, TeacherID: teacherID, TeacherName: teacherName,
+		Date: row.Date.Format("2006-01-02"), StartTime: start, EndTime: end,
+		Room: row.Room, Color: row.Color, Attendance: row.Attendance, Rating: row.Rating,
+		Note: row.Note, Photos: photos, Homework: homework, ExtraAttendance: extra,
+		RemainingHours: row.RemainingHours, LessonLedgerID: ledgerID, ConsumedAt: consumedAt,
+		CreatedBy: row.CreatedBy, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+	}
+}
+
+func decodeStrings(v sql.NullString) []string {
+	out := make([]string, 0)
+	if v.Valid && v.String != "" && v.String != "null" {
+		_ = json.Unmarshal([]byte(v.String), &out)
+	}
+	return out
+}

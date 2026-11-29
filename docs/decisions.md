@@ -40,6 +40,7 @@
 | ADR-036 | 资料 `material_audiences` 叠加矩阵；学情用 `student_observations` + 作业实时汇总 | 已采纳（Q34/Q35，2026-11-29） |
 | ADR-037 | system SQL 控制台从只读扩展为受限增删改查（无 DDL、UPDATE/DELETE 必须 WHERE、写操作记审计） | 已采纳（2026-11-29 用户要求） |
 | ADR-038 | 录播提交删除：家长只能删自己的待反馈提交，教师可删任意提交（含已反馈），硬删除 | 已采纳（2026-11-29 用户要求） |
+| ADR-039 | 排课点名“已到”扣 1 课时、时间冲突拦截、按周重复、照片 fileID 校验 | 已采纳（2026-11-29 用户要求） |
 
 ---
 
@@ -637,6 +638,26 @@
 **回滚**：删除两条路由与前端按钮即可；已删除行不可恢复，需备份。
 
 **遗留**：附件对象不做级联删除；不提供批量删除。
+
+## ADR-039 排课点名扣课时、冲突拦截、按周重复与照片校验
+
+**背景**：排课表接入后端后仍只是“记录”，点名不扣课时、允许同老师/同学员时间重叠、只能逐节添加、照片只在前端限 6 张。用户要求补齐这些再提交。
+
+**决定**：
+- **点名扣课时**：`attendance` 从非 `present` 改为 `present` 时，在同一事务内锁课表行，若 `lesson_ledger_id` 为空则写一条 `lesson_ledger`（`type='consume'`、`delta=-1`、`ref_type='schedule'`、`ref_id=课表 id`），并更新 `lesson_accounts.used/balance`，最后回写 `lesson_ledger_id`/`consumed_at`。重复点名不再扣（幂等）。
+- 余额 <1 或课时已过期/`expired` 时**不扣课时**，只把出勤标为 `present`，前端提示原因。
+- **冲突拦截**：同一天时间区间重叠且 `status='active'`，命中同一 `student_id` 或同一 `teacher_id` 即 409 `SCHEDULE_CONFLICT`；更新时用合并后的日期/时间/老师校验并排除自身。
+- **按周重复**：`POST /schedules` 接受 `repeat_weeks`（1/2/4/8，最多 8），按 +7 天生成多节，先逐节查冲突再在同一事务批量插入。
+- **照片校验**：服务端要求每张为 `cloud://` 或 `https://` fileID、≤512 字符、≤6 张、去重；不下载图片做解码校验。
+- 排课点名从 `present` 改回请假/缺席**不自动退课时**，避免误操作反复写流水；需要时在课时台账 `adjust`。
+
+**理由**：消课必须与流水同事务，否则崩溃会丢账；`lesson_ledger_id` 是最轻的幂等键。冲突在服务端拦截比前端提示可靠。按周重复先查后插避免半成功。
+
+**影响**：迁移 `000017` 增加 `lesson_ledger_id`（FK `lesson_ledger` ON DELETE SET NULL）与 `consumed_at`；`biz/schedule.go` 新增冲突/扣课时接口与校验；`data/schedule.go` 新增 `CreateMany`/`HasConflict`/`ConsumeLesson`；`service/schedule.go` 增加 409 映射与 `consumed/consume_note` 字段；小程序排课页加“连续 N 周”和服务端错误提示，详情页显示“已扣 1 课时/未扣原因”。
+
+**回滚**：删除 000017 的 `lesson_ledger_id`/`consumed_at` 与相关代码即可；已写流水不会自动回滚，需人工核对。
+
+**遗留**：不自动退课时；不做跨天冲突；批量重复中间冲突整批拒绝、不建部分。
 
 
 

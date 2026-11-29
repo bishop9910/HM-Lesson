@@ -685,6 +685,36 @@ erDiagram
 
 索引 `idx_student_observations_student_time (student_id, observed_at)`。作业汇总实时聚合，不建表。
 
+### 3.10 教师排课表 `course_schedules`（2026-11-29）
+
+一节课 = 某学员某天某时段的一条记录（不是循环模板），点名、作业、课堂表现、照片都记在这一行上。点名“已到”时在同一事务内写一条 `lesson_ledger`（type=`consume`、ref_type=`schedule`、ref_id=课表 id）并扣 1 课时；`lesson_ledger_id` 非空即表示已扣，重复点名不再扣。余额不足或课时过期时只标出勤、不扣课时。
+
+| 列 | 类型 | 约束 | 说明 |
+| --- | --- | --- | --- |
+| id | char(36) | PK | |
+| student_id | char(36) | NOT NULL FK students | |
+| course | varchar(64) | NOT NULL | 课程名，如「数学一对一」 |
+| teacher_id | char(36) | NULL FK staff | 删除老师后置空 |
+| schedule_date | date | NOT NULL | 具体日期 |
+| start_time / end_time | time | NOT NULL | 结束必须晚于开始 |
+| room | varchar(64) | NOT NULL DEFAULT '' | 教室/线上 |
+| color | varchar(16) | NOT NULL DEFAULT 'teal' | 前端色条 |
+| attendance | varchar(16) | NOT NULL DEFAULT 'pending' | `pending/present/leave/absent` |
+| rating | varchar(16) | NOT NULL DEFAULT '' | `excellent/good/improve/''` |
+| note | varchar(1000) | NOT NULL DEFAULT '' | 课堂表现备注 |
+| photos | json | NULL | fileID 数组，≤6 |
+| homework | json | NULL | `[{id,title,status}]`，status `pending/submitted/reviewed` |
+| extra_attendance | json | NULL | `[{id,name,status,at}]` 补记 |
+| lesson_ledger_id | char(36) | NULL FK lesson_ledger SET NULL | 点名“已到”扣 1 课时的流水；非空即已扣，保证幂等 |
+| consumed_at | datetime(3) | NULL | 扣课时时间 |
+| status | varchar(16) | NOT NULL DEFAULT 'active' | 预留归档 |
+| created_by | char(36) | NULL FK staff | |
+| created_at / updated_at | datetime(3) | NOT NULL | |
+
+索引：`idx_schedules_date (schedule_date, start_time)`、`idx_schedules_student (student_id, schedule_date)`、`idx_schedules_teacher (teacher_id, schedule_date)`。
+
+剩余课时由 `lesson_accounts` 实时求和，不冗余存储。
+
 ## 4. 状态机
 
 ### 4.1 作业记录

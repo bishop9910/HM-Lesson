@@ -66,6 +66,20 @@
 
 **建议后续顺序**：空库验证迁移 → 真机走查 → 录播通知（合并 P1 AF-07 的教师维度）→ 门户待反馈计数。
 
+### 0.5 2026-11-29 追加（未提交）
+
+| 需求 | 实现 | 位置 |
+| --- | --- | --- |
+| 新建班级可选学员 | 创建班级后自动调 `POST /classes/{id}/members` | `pkg-teacher/pages/classes/index.vue` |
+| 任务发布图片 | 迁移 `000016_task_files` 加 `tasks.file_ids`；新建最多 9 图；教师/家长详情展示要求图 | `biz/task.go`、`data/task.go`、`service/task.go`、`pages/tasks/index.vue`、`pages/task/index.vue`、`pages/portal/tasks/detail.vue` |
+| 两次提交 diff | 家长任务详情「对比最近两次」行级 diff + 两次图片并排 | `src/utils/text-diff.ts` |
+| 教师排课表 | 迁移 `000017_course_schedules`；`GET/POST /schedules`、`GET /schedules/teachers`、`GET/PATCH/DELETE /schedules/{id}`；周视图按日期范围拉取、按老师筛选；详情页点名（含补记）、作业状态、课堂表现、照片均落库 | `backend/internal/{biz,data,service}/schedule.go`、`pkg-teacher/pages/schedule/{index,detail}.vue`、`composables/schedule.ts` |
+
+- 验证：`go build/vet/test ./...`、`gofmt -l .`、`vue-tsc --noEmit` 均通过；迁移总数 **17**（`000013`–`000017`）。
+- 排课表已接后端：点名“已到”在同事务内扣 1 课时（`lesson_ledger.ref_type='schedule'`，`lesson_ledger_id` 保证幂等，余额不足/过期只标出勤不扣）；创建/改期检测同老师或同学员时间冲突（409 `SCHEDULE_CONFLICT`）；支持连续 1/2/4/8 周重复；照片校验 cloud fileID、≤6 去重。
+- 点名从“已到”改回请假/缺席**不会自动退课时**，需在课时台账手工 `adjust`。
+- 未提交、未发布。
+
 ---
 
 ## 1. 三十秒了解项目

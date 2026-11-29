@@ -21,7 +21,7 @@ type TaskRepo struct {
 func NewTaskRepo(db *gorm.DB) *TaskRepo { return &TaskRepo{db: db} }
 
 const taskSelect = `
-SELECT t.id,t.title,t.description,t.type,t.course_type,t.status,t.due_at,t.published_at,t.created_at,
+SELECT t.id,t.title,t.description,t.file_ids,t.type,t.course_type,t.status,t.due_at,t.published_at,t.created_at,
  (SELECT COUNT(*) FROM task_assignments a WHERE a.task_id=t.id) AS assigned_count,
  (SELECT COUNT(DISTINCT a.student_id) FROM task_assignments a WHERE a.task_id=t.id AND a.status IN ('submitted','reviewed','returned')) AS submitted_count,
  (SELECT COUNT(*) FROM task_assignments a WHERE a.task_id=t.id AND a.status='reviewed') AS reviewed_count,
@@ -35,10 +35,12 @@ func scanTask(row interface{ Scan(...any) error }) (*biz.Task, error) {
 	var due, published sql.NullTime
 	var courseType sql.NullString
 	var grades string
-	if err := row.Scan(&t.ID, &t.Title, &t.Description, &t.Type, &courseType, &t.Status, &due, &published, &t.CreatedAt,
+	var fileRaw []byte
+	if err := row.Scan(&t.ID, &t.Title, &t.Description, &fileRaw, &t.Type, &courseType, &t.Status, &due, &published, &t.CreatedAt,
 		&t.AssignedCount, &t.SubmittedCount, &t.ReviewedCount, &t.PendingReview, &t.OverdueCount, &grades); err != nil {
 		return nil, err
 	}
+	t.FileIDs = decodeFileIDs(fileRaw)
 	t.CourseType = courseType.String
 	t.Grades = []string{}
 	if grades != "" {
@@ -117,11 +119,19 @@ func (r *TaskRepo) CreateTask(ctx context.Context, t *biz.Task) error {
 	if t.CourseType != "" {
 		courseType = t.CourseType
 	}
+	var files any
+	if len(t.FileIDs) > 0 {
+		raw, err := json.Marshal(t.FileIDs)
+		if err != nil {
+			return err
+		}
+		files = string(raw)
+	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Exec(
-			`INSERT INTO tasks (id,title,description,type,course_type,status,due_at,created_by,created_at)
-			 VALUES (?,?,?,?,?,?,?,?,NOW(3))`,
-			t.ID, t.Title, t.Description, t.Type, courseType, t.Status, due, t.CreatedBy,
+			`INSERT INTO tasks (id,title,description,file_ids,type,course_type,status,due_at,created_by,created_at)
+			 VALUES (?,?,?,?,?,?,?,?,?,NOW(3))`,
+			t.ID, t.Title, t.Description, files, t.Type, courseType, t.Status, due, t.CreatedBy,
 		).Error; err != nil {
 			return err
 		}
@@ -278,10 +288,12 @@ func scanAssignment(row interface{ Scan(...any) error }) (*biz.TaskAssignment, e
 	var due, submitted, reviewed sql.NullTime
 	var score sql.NullFloat64
 	var reviewRaw []byte
-	if err := row.Scan(&a.ID, &a.TaskID, &a.TaskTitle, &a.TaskType, &a.TaskDesc, &a.StudentID, &a.StudentName,
+	var taskFileRaw []byte
+	if err := row.Scan(&a.ID, &a.TaskID, &a.TaskTitle, &a.TaskType, &a.TaskDesc, &taskFileRaw, &a.StudentID, &a.StudentName,
 		&a.Status, &due, &submitted, &reviewed, &score, &a.Comment, &a.ReturnReason, &reviewRaw, &a.CreatedAt); err != nil {
 		return nil, err
 	}
+	a.TaskFiles = decodeFileIDs(taskFileRaw)
 	if len(reviewRaw) > 0 {
 		_ = json.Unmarshal(reviewRaw, &a.ReviewFileIDs)
 		if a.ReviewFileIDs == nil {
@@ -308,7 +320,7 @@ func scanAssignment(row interface{ Scan(...any) error }) (*biz.TaskAssignment, e
 }
 
 const assignmentSelect = `
-SELECT a.id,a.task_id,t.title,t.type,t.description,a.student_id,s.name,a.status,t.due_at,
+SELECT a.id,a.task_id,t.title,t.type,t.description,t.file_ids,a.student_id,s.name,a.status,t.due_at,
  a.submitted_at,a.reviewed_at,a.score,a.comment,a.return_reason,a.review_file_ids,a.created_at
 FROM task_assignments a
 JOIN tasks t ON t.id=a.task_id

@@ -7,8 +7,8 @@ func TestLoadMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadMigrations: %v", err)
 	}
-	if len(all) != 15 {
-		t.Fatalf("want 15 migrations, got %d", len(all))
+	if len(all) != 17 {
+		t.Fatalf("want 17 migrations, got %d", len(all))
 	}
 	if all[0].version != 1 || all[0].name != "init" {
 		t.Fatalf("unexpected first migration: %+v", all[0])
@@ -48,6 +48,12 @@ func TestLoadMigrations(t *testing.T) {
 	}
 	if all[14].version != 15 || all[14].name != "m10_recording_learning" {
 		t.Fatalf("unexpected fifteenth migration: %+v", all[14])
+	}
+	if all[15].version != 16 || all[15].name != "task_files" {
+		t.Fatalf("unexpected sixteenth migration: %+v", all[15])
+	}
+	if all[16].version != 17 || all[16].name != "course_schedules" {
+		t.Fatalf("unexpected seventeenth migration: %+v", all[16])
 	}
 	for _, m := range all {
 		if len(m.up) == 0 || len(m.down) == 0 {

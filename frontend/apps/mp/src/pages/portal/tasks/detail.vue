@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { onLoad } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
 import { uploadImage } from "@/utils/cloud";
+import { diffLines, type DiffRow } from "@/utils/text-diff";
 
 interface Submission {
   id: string;
@@ -18,6 +19,7 @@ interface Assignment {
   task_title: string;
   task_type: string;
   task_description?: string;
+  task_file_ids?: string[];
   status: string;
   due_at?: string;
   submitted_at?: string;
@@ -37,6 +39,16 @@ const statusLabels: Record<string, string> = {
 };
 const id = ref("");
 const item = ref<Assignment | null>(null);
+const diffOpen = ref(false);
+const diffRows = computed<DiffRow[]>(() => {
+  const versions = [...(item.value?.history || [])].sort((a, b) => a.version - b.version);
+  if (versions.length < 2) return [];
+  return diffLines(versions[versions.length - 2].text || "", versions[versions.length - 1].text || "");
+});
+const diffVersions = computed(() => {
+  const versions = [...(item.value?.history || [])].sort((a, b) => a.version - b.version);
+  return versions.slice(-2);
+});
 const loading = ref(true);
 const error = ref("");
 const text = ref("");
@@ -166,6 +178,9 @@ onLoad((options) => {
           <text v-if="item.score !== undefined">评分 {{ item.score }}</text>
         </view>
         <text v-if="item.task_description" class="desc">{{ item.task_description }}</text>
+        <view v-if="item.task_file_ids?.length" class="images">
+          <image v-for="f in item.task_file_ids" :key="f" :src="f" mode="aspectFill" class="thumb" @tap="preview(item.task_file_ids!, f)" />
+        </view>
       </view>
 
       <view v-if="item.status === 'reviewed'" class="card result">
@@ -193,7 +208,39 @@ onLoad((options) => {
       </view>
 
       <view v-if="item.history?.length" class="card">
-        <text class="section">提交记录</text>
+        <view class="section-head">
+          <text class="section">提交记录</text>
+          <text v-if="item.history.length >= 2" class="diff-toggle" @tap="diffOpen = !diffOpen">
+            {{ diffOpen ? "收起对比" : "对比最近两次" }}
+          </text>
+        </view>
+
+        <view v-if="diffOpen && diffVersions.length === 2" class="diff">
+          <view class="diff-legend">
+            <text class="diff-legend-item del">− 第 {{ diffVersions[0].version }} 次</text>
+            <text class="diff-legend-item add">＋ 第 {{ diffVersions[1].version }} 次</text>
+          </view>
+          <view v-for="(row, i) in diffRows" :key="`${i}-${row.type}`" class="diff-row" :class="row.type">
+            <text class="diff-sign">{{ row.type === "add" ? "+" : row.type === "del" ? "−" : " " }}</text>
+            <text class="diff-text">{{ row.text || " " }}</text>
+          </view>
+          <text v-if="diffRows.every((row) => row.type === 'same')" class="diff-empty">文字内容没有变化，可能是图片或附件有更新。</text>
+          <view class="diff-images">
+            <view class="diff-image-col">
+              <text class="diff-image-label">第 {{ diffVersions[0].version }} 次图片（{{ diffVersions[0].file_ids.length }}）</text>
+              <view class="images">
+                <image v-for="f in diffVersions[0].file_ids" :key="f" :src="f" mode="aspectFill" class="thumb" @tap="preview(diffVersions[0].file_ids, f)" />
+              </view>
+            </view>
+            <view class="diff-image-col">
+              <text class="diff-image-label">第 {{ diffVersions[1].version }} 次图片（{{ diffVersions[1].file_ids.length }}）</text>
+              <view class="images">
+                <image v-for="f in diffVersions[1].file_ids" :key="f" :src="f" mode="aspectFill" class="thumb" @tap="preview(diffVersions[1].file_ids, f)" />
+              </view>
+            </view>
+          </view>
+        </view>
+
         <view v-for="s in item.history" :key="s.id" class="history">
           <view class="history-head">
             <text>第 {{ s.version }} 次</text>
@@ -242,4 +289,22 @@ onLoad((options) => {
 .history-text { display: block; margin-top: 8rpx; font-size: 24rpx; color: #334155; line-height: 1.6; white-space: pre-wrap; }
 .hint { color: $hm-muted; text-align: center; padding: 40rpx 0; }
 .hint.error { color: $hm-danger; }
+.section-head { display: flex; align-items: baseline; justify-content: space-between; }
+.diff-toggle { font-size: 22rpx; color: $hm-primary-strong; }
+.diff { margin-bottom: 20rpx; padding: 16rpx; border: 1rpx solid $hm-rule; border-radius: 12rpx; background: rgba(255, 255, 255, 0.5); }
+.diff-legend { display: flex; gap: 18rpx; margin-bottom: 10rpx; font-size: 20rpx; }
+.diff-legend-item.del { color: #991b1b; }
+.diff-legend-item.add { color: #115e59; }
+.diff-row { display: flex; gap: 8rpx; padding: 3rpx 6rpx; border-radius: 4rpx; }
+.diff-row.add { background: rgba(15, 118, 110, 0.09); }
+.diff-row.del { background: rgba(220, 38, 38, 0.08); }
+.diff-sign { width: 22rpx; flex-shrink: 0; text-align: center; font-size: 22rpx; color: $hm-muted; }
+.diff-row.add .diff-sign { color: #115e59; }
+.diff-row.del .diff-sign { color: #991b1b; }
+.diff-text { flex: 1; font-size: 22rpx; line-height: 1.6; color: #334155; white-space: pre-wrap; word-break: break-all; }
+.diff-empty { display: block; margin-top: 10rpx; font-size: 21rpx; color: $hm-muted; }
+.diff-images { display: flex; gap: 16rpx; margin-top: 14rpx; }
+.diff-image-col { flex: 1; min-width: 0; }
+.diff-image-label { display: block; margin-bottom: 8rpx; font-size: 19rpx; color: $hm-muted; }
+.diff-image-col .thumb { width: 120rpx; height: 120rpx; }
 </style>

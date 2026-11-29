@@ -129,6 +129,14 @@
         {
           "path": "pages/recording/index",
           "style": { "navigationBarTitleText": "录播反馈" }
+        },
+        {
+          "path": "pages/schedule/index",
+          "style": { "navigationBarTitleText": "排课表" }
+        },
+        {
+          "path": "pages/schedule/detail",
+          "style": { "navigationBarTitleText": "课程详情" }
         },        {
           "path": "pages/system/index",
           "style": { "navigationBarTitleText": "系统维护" }

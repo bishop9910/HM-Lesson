@@ -43,6 +43,7 @@ interface StudentItem {
   id: string;
   name: string;
   grade: string;
+  group_code: string;
 }
 
 interface Detail {
@@ -63,6 +64,7 @@ const detailError = ref("");
 const showForm = ref(false);
 const busy = ref(false);
 const form = ref({ name: "", subject: "physics", start_date: "", end_date: "", schedule_note: "" });
+const createPicked = ref<string[]>([]);
 
 const addBusy = ref(false);
 const pickStudents = ref(false);
@@ -101,7 +103,7 @@ async function load(): Promise<void> {
 async function loadStudents(): Promise<void> {
   if (students.value.length > 0) return;
   try {
-    const res = await request<{ items: StudentItem[] }>("/api/v1/students", "GET");
+    const res = await request<{ items: StudentItem[] }>("/api/v1/students?page=1&page_size=200", "GET");
     students.value = res.items;
   } catch {
     students.value = [];
@@ -137,22 +139,47 @@ async function createClass(): Promise<void> {
   }
   busy.value = true;
   try {
-    await request<{ class: ClassItem }>("/api/v1/classes", "POST", {
+    const created = await request<{ class: ClassItem }>("/api/v1/classes", "POST", {
       name,
       subject: form.value.subject.trim() || "physics",
       start_date: form.value.start_date || null,
       end_date: form.value.end_date || null,
       schedule_note: form.value.schedule_note.trim(),
     });
-    uni.showToast({ title: "已创建", icon: "success" });
+    if (createPicked.value.length > 0) {
+      try {
+        await request(`/api/v1/classes/${created.class.id}/members`, "POST", { student_ids: createPicked.value });
+      } catch {
+        uni.showToast({ title: "班级已建，加成员失败", icon: "none" });
+        showForm.value = false;
+        form.value = { name: "", subject: "physics", start_date: "", end_date: "", schedule_note: "" };
+        createPicked.value = [];
+        await load();
+        return;
+      }
+    }
+    uni.showToast({ title: `已创建${createPicked.value.length ? ` · 加入 ${createPicked.value.length} 人` : ""}`, icon: "success" });
     showForm.value = false;
     form.value = { name: "", subject: "physics", start_date: "", end_date: "", schedule_note: "" };
+    createPicked.value = [];
     await load();
   } catch (err) {
     uni.showToast({ title: err instanceof ApiError ? err.message : "创建失败", icon: "none" });
   } finally {
     busy.value = false;
   }
+}
+
+function openCreate(): void {
+  showForm.value = true;
+  createPicked.value = [];
+  void loadStudents();
+}
+
+function toggleCreatePick(id: string): void {
+  const i = createPicked.value.indexOf(id);
+  if (i >= 0) createPicked.value.splice(i, 1);
+  else createPicked.value.push(id);
 }
 
 function openPick(): void {
@@ -289,7 +316,7 @@ onShow(() => {
     </view>
 
     <view class="toolbar">
-      <view class="btn primary" hover-class="press" @tap="showForm = true">新建班级</view>
+      <view class="btn primary" hover-class="press" @tap="openCreate">新建班级</view>
       <view class="btn" hover-class="press" @tap="load">刷新</view>
     </view>
 
@@ -327,6 +354,17 @@ onShow(() => {
           <view class="input">{{ form.end_date || "结束日期（可选）" }}</view>
         </picker>
         <input v-model="form.schedule_note" class="input" placeholder="上课节奏，如 每周六 9:00" maxlength="255" />
+        <view class="pick-head">
+          <text>班级成员（{{ createPicked.length }}）</text>
+          <text class="link" @tap="createPicked = createPicked.length === students.length ? [] : students.map((s) => s.id)">全选/取消</text>
+        </view>
+        <scroll-view scroll-y class="pick-list">
+          <view v-for="s in students" :key="s.id" class="pick-row" :class="{ on: createPicked.includes(s.id) }" @tap="toggleCreatePick(s.id)">
+            <text>{{ s.name }}</text>
+            <text class="pick-sub">{{ s.grade || s.group_code }}</text>
+          </view>
+          <view v-if="students.length === 0" class="hint small">暂无在读学员，可先创建班级再加人。</view>
+        </scroll-view>
         <view class="btn primary" :class="{ disabled: busy }" @tap="createClass">{{ busy ? "保存中…" : "保存" }}</view>
       </view>
     </view>
@@ -669,5 +707,39 @@ onShow(() => {
   margin-right: 18rpx;
   font-size: 24rpx;
   color: $hm-primary-strong;
+}
+
+.pick-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 10rpx 0 8rpx;
+  font-size: 25rpx;
+  font-weight: 600;
+}
+
+.pick-list {
+  max-height: 360rpx;
+  margin-bottom: 18rpx;
+  border: 1rpx solid $hm-border;
+  border-radius: 10rpx;
+}
+
+.pick-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 18rpx 20rpx;
+  border-bottom: 1rpx solid $hm-border;
+  font-size: 25rpx;
+}
+
+.pick-row.on {
+  background: rgba(15, 118, 110, 0.08);
+  color: $hm-primary-strong;
+}
+
+.pick-sub {
+  color: $hm-muted;
+  font-size: 22rpx;
 }
 </style>

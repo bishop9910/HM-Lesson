@@ -32,6 +32,7 @@ type Task struct {
 	ID             string
 	Title          string
 	Description    string
+	FileIDs        []string
 	Type           string
 	CourseType     string
 	Status         string
@@ -76,6 +77,7 @@ type TaskAssignment struct {
 	TaskTitle     string
 	TaskType      string
 	TaskDesc      string
+	TaskFiles     []string
 	StudentID     string
 	StudentName   string
 	Status        string
@@ -173,7 +175,7 @@ func (u *TaskUsecase) List(ctx context.Context, f TaskFilter) ([]Task, int, erro
 }
 
 // Create 新建草稿任务；course_type 可为空（混合对象），grades 是建草稿时的目标年级。
-func (u *TaskUsecase) Create(ctx context.Context, authorID, title, description, typ, courseType string, grades []string, dueAt *time.Time) (*Task, error) {
+func (u *TaskUsecase) Create(ctx context.Context, authorID, title, description, typ, courseType string, grades, fileIDs []string, dueAt *time.Time) (*Task, error) {
 	title = strings.TrimSpace(title)
 	if title == "" || len([]rune(title)) > 128 {
 		return nil, ErrInvalidTask
@@ -201,8 +203,11 @@ func (u *TaskUsecase) Create(ctx context.Context, authorID, title, description, 
 	if dueAt == nil {
 		return nil, ErrInvalidTask
 	}
+	if len(fileIDs) > 9 {
+		return nil, ErrInvalidTask
+	}
 	t := &Task{
-		ID: NewID(), Title: title, Description: description, Type: typ,
+		ID: NewID(), Title: title, Description: description, FileIDs: fileIDs, Type: typ,
 		CourseType: courseType, Grades: normalized,
 		Status: TaskDraft, DueAt: dueAt, CreatedAt: time.Now().UTC(), CreatedBy: authorID,
 	}

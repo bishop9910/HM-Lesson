@@ -2,11 +2,13 @@
 import { computed, ref } from "vue";
 import { onShow } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
+import { uploadImage } from "@/utils/cloud";
 
 interface Task {
   id: string;
   title: string;
   description: string;
+  file_ids: string[];
   type: string;
   course_type: string;
   grades: string[];
@@ -91,6 +93,8 @@ const batchBusy = ref(false);
 
 const title = ref("");
 const description = ref("");
+const taskFiles = ref<string[]>([]);
+const uploadingTask = ref(false);
 const type = ref("homework");
 const createCourse = ref("class");
 const dueDate = ref(defaultDate());
@@ -195,6 +199,40 @@ function toggleStudent(id: string): void {
   else selected.value.push(id);
 }
 
+function chooseTaskImages(): void {
+  if (uploadingTask.value) return;
+  const left = 9 - taskFiles.value.length;
+  if (left <= 0) {
+    uni.showToast({ title: "最多 9 张", icon: "none" });
+    return;
+  }
+  uni.chooseImage({
+    count: left,
+    sizeType: ["compressed"],
+    sourceType: ["camera", "album"],
+    success: async (res) => {
+      uploadingTask.value = true;
+      try {
+        for (const path of res.tempFilePaths) {
+          taskFiles.value.push(await uploadImage(path));
+        }
+      } catch (e) {
+        uni.showToast({ title: e instanceof Error ? e.message : "上传失败", icon: "none" });
+      } finally {
+        uploadingTask.value = false;
+      }
+    },
+  });
+}
+
+function removeTaskImage(i: number): void {
+  taskFiles.value.splice(i, 1);
+}
+
+function previewTask(urls: string[], current: string): void {
+  uni.previewImage({ urls, current });
+}
+
 function selectAll(): void {
   selected.value = selected.value.length === students.value.length ? [] : students.value.map((s) => s.id);
 }
@@ -212,6 +250,7 @@ async function save(publish: boolean): Promise<void> {
     const created = await request<{ task: Task }>("/api/v1/tasks", "POST", {
       title: title.value.trim(),
       description: description.value.trim(),
+      file_ids: taskFiles.value,
       type: type.value,
       course_type: createCourse.value,
       due_at: iso,
@@ -223,6 +262,7 @@ async function save(publish: boolean): Promise<void> {
     showCreate.value = false;
     title.value = "";
     description.value = "";
+    taskFiles.value = [];
     selected.value = [];
     await load();
   } catch (e) {
@@ -408,6 +448,16 @@ onShow(load);
         </view>
         <input v-model="title" class="field" placeholder="任务标题" maxlength="128" />
         <textarea v-model="description" class="field area" placeholder="任务说明（选填）" maxlength="2000" />
+        <view class="upload-row">
+          <text class="upload-hint">作业要求图片（最多 9 张）</text>
+          <text class="upload-btn" @tap="chooseTaskImages">{{ uploadingTask ? "上传中…" : "拍照/相册" }}</text>
+        </view>
+        <view v-if="taskFiles.length" class="task-images">
+          <view v-for="(f, i) in taskFiles" :key="f" class="thumb-wrap">
+            <image :src="f" mode="aspectFill" class="thumb" @tap="previewTask(taskFiles, f)" />
+            <text class="thumb-remove" @tap="removeTaskImage(i)">×</text>
+          </view>
+        </view>
         <view class="field-row">
           <picker :range="['班课', '一对一']" @change="createCourse = ['class', 'one_on_one'][Number($event.detail.value)]">
             <view class="picker">课程类型：{{ courseLabels[createCourse] }}</view>
