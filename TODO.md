@@ -14,7 +14,7 @@
 | M1 | 骨架、多老师认证、云托管部署 | 完成 | ✅ |
 | M2 | CRM、Excel 导入、家长门户 | 完成 | ✅ |
 | M3 | 任务/作业/批阅/站内通知 | 完成 | ✅（相机与上传待真机） |
-| 订阅消息 | 一次性额度 + 投递 worker + 家长开关 | 完成（`000006`） | ⚠️ 云调用链路已通，等两个模板审核 + 真机 |
+| 订阅消息 | 一次性额度 + 投递 worker + 家长开关 | 完成（`000006`） | ✅ 三模板实测 sent（2026-11-29），待真机点开 |
 | M4 | 一对一预约 + 课时台账 | 完成（`000007`/`000008`） | ✅ 线上 19/19 探针 |
 | M5-a | 学员删除 + 内部系统账号 | 完成（`000010`） | ✅ |
 | M5-b | 学习资料库 | 完成（`000011`） | ✅ 探针覆盖，真机下载待验 |
@@ -40,21 +40,23 @@
 - [ ] 核对启动日志：`数据库迁移完成 versions: 12 items`、`通知回执再推 worker` 无报错
 - [ ] 小程序重新导入 `frontend/apps/mp/dist/build/mp-weixin`（含输入框 88rpx 与资料库按钮磁贴修复），上传体验版
 
-### 2. 订阅消息闭环（等模板审核，不阻塞其他工作）
+### 2. 订阅消息闭环（链路已通，三模板已实测 sent）
 
-代码已全量落地，缺模板 ID 时整条链路 no-op（只发站内信），**不影响发布与批阅**。
+代码已全量落地；缺模板 ID 时整条链路 no-op（只发站内信），不影响发布与批阅。
 
 - [x] 云调用通道打通：`HM_WX_CALL_MODE=cloud`，启动日志出现「使用云调用通道」
-- [x] 作业发布模板已配：`qV_nVYIcFpaTP71yWyu-6Ln1haEHfb5UEk93UkPKebQ`
-- [ ] 「作业已批改」自建模板审核通过后，把 ID 与**关键词字段名**填进 `HM_WX_SUBSCRIBE_TEMPLATES`
-- [ ] 「作业被打回」模板（作业名称 + 学员姓名 + 打回原因）审核通过后同样填入
-- [ ] 真机验收：家长点「开启提醒」→ 教师发布作业 → 微信收到服务通知 → 点开进入正确作业
-- [ ] 真机验收：批阅/打回通知、家长拒绝授权时业务不报错不重复弹
+- [x] 云调用 URL 白名单：`http://api.weixin.qq.com/cgi-bin/message/subscribe/send`（漏配报 85107 / HTTP 502）
+- [x] 三个模板已配并实测 `sent`（2026-11-29）：
+  - `task_published` `qV_nVYIcFpaTP71yWyu-6JvxPEhioIGjm2Ma8ULBP7w`（`thing6`→title、`time4`→due_at）
+  - `task_reviewed` `sGMo9NYSgjbfDqjELPgm2dflU62XQgR6KW1bJLFwjaw`（`thing1`→title、`number2`→score）
+  - `task_returned` `fMq7BQ9v0jezbxs5bGL7FjCVSsEaRPQRCaHw8xqnq38`（`thing2`→student、`thing1`→title、`thing3`→reason）
+- [ ] 真机点开服务通知，确认落地页正确
+- [ ] 家长拒绝授权时业务不报错、不重复弹
 
 配置格式（`docs/deploy-wechat-cloudrun.md` §7.1）：
 
 ```json
-{"task_published":{"id":"...","fields":{"thing1":"title","time2":"due_at"}},"task_reviewed":{"id":"...","fields":{"thing1":"title","number2":"score"}},"task_returned":{"id":"...","fields":{"thing1":"title","name2":"student","thing3":"reason"}}}
+{"task_published":{"id":"qV_nVYIcFpaTP71yWyu-6JvxPEhioIGjm2Ma8ULBP7w","fields":{"thing6":"title","time4":"due_at"}},"task_reviewed":{"id":"sGMo9NYSgjbfDqjELPgm2dflU62XQgR6KW1bJLFwjaw","fields":{"thing1":"title","number2":"score"}},"task_returned":{"id":"fMq7BQ9v0jezbxs5bGL7FjCVSsEaRPQRCaHw8xqnq38","fields":{"thing2":"student","thing1":"title","thing3":"reason"}}}
 ```
 
 ### 3. 上线安全收尾
@@ -206,7 +208,7 @@
 | — | MySQL root 仍在使用（密码曾在对话中出现） | 待改密 + 换应用账号 |
 | — | 图片/文件只存 fileID，无 MIME/大小/解码校验 | 待补 |
 | — | 看板转化率为近似口径（无分组历史） | 已知限制，已文档化 |
-| — | 订阅消息两个模板待审核 | 阻塞真机验证 |
+| — | 订阅消息真机落地页未验收（三模板已 sent） | 待真机点开确认 |
 | — | 甲方 2026-11-29 提出 8 条新需求（录播体系/标签筛选/周课表/学情） | M10 主链路已实现，待迁移空库验证与通知；见 P0.5 |
 | — | WebSocket、Outbox 调度、登录限流、审计全量写入未实现 | 见 P2 |
 
