@@ -1,6 +1,6 @@
 # M10 落地规格 · 标签 / 录播 / 周课表 / 学情
 
-> 状态：**已实现、已部署 v1.5.0（2026-11-29）**；迁移 `000013`–`000017` 已在线上库执行，线上冒烟通过。仍待：空库 down/up 验证、`mp-weixin` 构建与真机验收。
+> 状态：**已实现、已部署 v1.5.1（2026-11-29）**；迁移 `000013`–`000017` 已在线上库执行，线上冒烟通过。仍待：空库 down/up 验证、`mp-weixin` 构建与真机验收。
 > 实现进度见 `TODO.md` P0.5 与 `HANDOVER.md` §0.4；`go build`/`go vet`/`go test ./...`/`vue-tsc` 已通过，迁移尚未在 MySQL 5.7 空库 up/down，`pnpm build:mp-weixin` 因沙箱 `spawn EPERM` 未完成。
 > 上游：[requirements-2026-11-29-client-feedback.md](requirements-2026-11-29-client-feedback.md)（R1–R8）、[decisions.md](decisions.md) ADR-033～036。
 > 本文是代码实现的**唯一口径**；与旧文档冲突时以本文 + ADR 为准，并在同一提交更新旧文档。
