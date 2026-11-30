@@ -130,8 +130,17 @@
 - 录播练习目前**不能由老师布置**：`tasks.course_type` 只有 `class/one_on_one`，`recording_submissions` 只能家长自主提交；需扩 `course_type=recording`，按 `course_tags` 含 recording 的学员发布，复用 `task_assignments/submissions` 与批阅。
 - 通知：`notifications.guardian_id NOT NULL`，教师维度未建；录播反馈、资料下发、老师通知均无微信投递；家长/教师端无红点。
 - 新增微信模板建议：`recording_reviewed`（学员/练习/反馈，不用 number 分数）、`material_published`（资料名/时间）、`notice_published`（标题/时间/内容）；录播练习发布**直接复用现有 `task_published` 模板与 ID**（`qV_nVYIcFpaTP71yWyu-6JvxPEhioIGjm2Ma8ULBP7w`），不新增模板、不改环境变量；其余模板待用户申请审核通过后再接。
-- 计划扩为 6 次工作 / 6 次提交，新增工作 4（录播练习）与工作 5（通知与红点）；细节与模板申请表见 TODO `P0.7-c`。
+- 计划 6 次工作 / 7 次提交（工作 5 拆两个 commit：通知红点 + 录播重构）；新增工作 4（录播练习）与工作 5（通知、红点、录播重构）；细节与模板申请表见 TODO `P0.7-c`。
 - 工作 5 追加**教师删除权**：通知（含已回执，级联 `notice_receipts`）、任务（含已发布/已结束，级联 `task_assignments`/`submissions`/相关通知）、单份作业提交均可由老师删除；二次确认 + 审计，家长端同步消失。
+
+**工作 5 重构：录播提交改为教师任务下发（2026-11-30 用户明确）**
+
+- 甲方口径：录播提交**不是学生自主上传**，而是老师先发布“录播练习”任务，学生在任务下提交；现有 `recording_submissions` 自主上传 + 教师「录播反馈」队列要重构。
+- 推荐实现（不再建第二套状态机）：`tasks.course_type` 允许 `recording`，发布按 `course_tags` 含 recording 下发（也可老师手动选）；提交/批阅复用 `task_assignments`/`submissions`（`file_ids` 已支持图片）。
+- 教师端：「新建任务」课程类型加「录播」；「录播反馈」改为按 `course_type=recording` 的待批阅任务队列，工作台角标同源。
+- 家长端：「录播提交」改为「录播练习」任务列表 + 任务详情提交（可传图），不再直接写 `recording_submissions`。
+- 旧链路：`recording_submissions` 表与 `/recording-submissions`、`/portal/recording-submissions` 停止写入，保留只读一版；确认无数据后迁移删表、接口、页面与 `recording.submission.*` 审计。
+- 文档：新增 ADR-040「录播练习纳入任务体系」，修订 ADR-033/Q33「录播不建任务」为“服务期独立；练习走任务”；细节见 TODO `P0.7-c` N10 与工作 5。
 
 ---
 
