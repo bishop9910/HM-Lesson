@@ -76,6 +76,11 @@ func main() {
 	router.GET("/api/v1/students/{id}/follow-ups", authSrv.ListFollowUps)
 	router.POST("/api/v1/students/{id}/follow-ups", authSrv.CreateFollowUp)
 	router.POST("/api/v1/students/{id}/binding-codes", authSrv.CreateBindingCode)
+	router.GET("/api/v1/students/{id}/binding-codes", authSrv.ListBindingCodes)
+	// 工作 1：学员详情里的家长账号审核（列表/解除/停用）。
+	router.GET("/api/v1/students/{id}/guardians", authSrv.ListStudentGuardians)
+	router.PATCH("/api/v1/students/{id}/guardians/{guardianId}", authSrv.SetStudentGuardianStatus)
+	router.DELETE("/api/v1/students/{id}/guardians/{guardianId}", authSrv.UnbindStudentGuardian)
 	// M10-A：录播服务期与学情时间线（学员维度）。
 	router.GET("/api/v1/students/{id}/recording-services", authSrv.ListRecordingServices)
 	router.POST("/api/v1/students/{id}/recording-services", authSrv.CreateRecordingService)
@@ -101,6 +106,9 @@ func main() {
 	router.POST("/api/v1/portal/notifications/read-all", authSrv.ReadAllNotifications)
 	router.POST("/api/v1/portal/notifications/{id}/read", authSrv.ReadNotification)
 	router.GET("/api/v1/portal/students/{id}", authSrv.PortalStudent)
+	// 工作 1：已登录家长凭邀请码加绑学员（预览不消耗邀请码）。
+	router.POST("/api/v1/portal/binding-codes/preview", authSrv.PreviewBindingCode)
+	router.POST("/api/v1/portal/binding-codes/redeem", authSrv.PortalRedeemBindingCode)
 
 	// M2：Excel 学员导入。
 	router.GET("/api/v1/imports/students/template", authSrv.ImportTemplate)

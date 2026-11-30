@@ -208,8 +208,8 @@
 
 待做（按优先级）
 - [ ] N1 **教师布置录播练习**：`tasks.course_type` 增加 `recording`（更新 ADR-033/Q33），发布时按学员 `course_tags` 含 recording 下发，复用 `task_assignments/submissions` 与现有批阅；教师端新建任务课程类型加「录播」；家长「我的任务」展示
-- [ ] N2 录播练习发布 → 家长订阅消息（复用 `task_published`，`thing6` 练习名、`time4` 截止）
-- [ ] N3 录播练习/作业反馈 → 家长订阅消息（建议新模板 `recording_reviewed`，字段：学员姓名/练习名称/反馈内容，**不要 number 分数字段**，避免 47003）
+- [ ] N2 录播练习发布 → 家长订阅消息：**直接复用现有 `task_published` 模板与 ID**（`qV_nVYIcFpaTP71yWyu-6JvxPEhioIGjm2Ma8ULBP7w`，`thing6` 练习名、`time4` 截止），不再单独申请模板、不改环境变量；录播练习发布与普通作业发布走同一条投递
+- [ ] N3 录播练习/作业反馈 → 家长订阅消息（建议新模板 `recording_reviewed`，字段：学员姓名/练习名称/反馈内容，**不要 number 分数字段**，避免 47003；模板 ID 待审批后再接）
 - [ ] N4 家长提交录播练习 → 教师站内红点（教师无微信 openid，只能站内；`notifications` 加 `staff_id` 维度）
 - [ ] N5 资料下发 → 家长订阅消息（新模板 `material_published`）
 - [ ] N6 老师发通知 → 家长订阅消息（新模板 `notice_published`）
@@ -232,7 +232,7 @@
 
 - **工作 0 · 收尾**：提交 P0.7 八项修复 + 前端 F1（门户按钮截断）、F2（年级枚举映射）、F3（文案改「待批」）+ TODO/HANDOVER
   - commit `fix(p0.7): 家长联动、预约审核、门户入口与教师 diff`
-- **工作 1 · 后端**：邀请码加绑（已登录家长）、重复绑定幂等、学员家长列表/解除/停用、发码记录查询；biz/data/service 单测
+- **工作 1 · 后端（已完成，待提交）**：邀请码加绑（已登录家长）、重复绑定幂等、学员家长列表/解除/停用、发码记录查询；`crm_binding_test.go` 覆盖校验/幂等/解绑
   - commit `feat(binding): 邀请码加绑与学员家长账号管理`
 - **工作 2 · 家长端**：`pages/bind` 已登录加绑入口、输码后学员卡片确认、门户多孩子切换与选中态记忆；`vue-tsc`
   - commit `feat(portal): 家长添加学员与多孩子切换`

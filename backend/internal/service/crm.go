@@ -512,6 +512,135 @@ func (s *Server) CreateBindingCode(ctx khttp.Context) error {
 	})
 }
 
+type bindingCodeRequest struct {
+	Code string `json:"code"`
+}
+
+// PreviewBindingCode 给已登录家长确认邀请码对应的学员，不消耗邀请码。
+func (s *Server) PreviewBindingCode(ctx khttp.Context) error {
+	guardianID, err := s.requireGuardian(ctx)
+	if err != nil {
+		return err
+	}
+	var req bindingCodeRequest
+	if err := ctx.Bind(&req); err != nil {
+		return fail(ctx, http.StatusBadRequest, "BAD_REQUEST", "请求格式错误")
+	}
+	preview, err := s.crm.PreviewBindingCode(ctx, guardianID, req.Code)
+	if err != nil {
+		return mapCRMBizError(ctx, err)
+	}
+	return ctx.JSON(http.StatusOK, map[string]any{
+		"student": toStudentDTO(preview.Student), "already_bound": preview.AlreadyBound,
+	})
+}
+
+// PortalRedeemBindingCode 已登录家长凭邀请码加绑学员；重复绑定幂等。
+func (s *Server) PortalRedeemBindingCode(ctx khttp.Context) error {
+	guardianID, err := s.requireGuardian(ctx)
+	if err != nil {
+		return err
+	}
+	var req bindingCodeRequest
+	if err := ctx.Bind(&req); err != nil {
+		return fail(ctx, http.StatusBadRequest, "BAD_REQUEST", "请求格式错误")
+	}
+	preview, err := s.crm.RedeemBindingCodeForGuardian(ctx, guardianID, req.Code)
+	if err != nil {
+		return mapCRMBizError(ctx, err)
+	}
+	return ctx.JSON(http.StatusOK, map[string]any{
+		"student": toStudentDTO(preview.Student), "already_bound": preview.AlreadyBound,
+	})
+}
+
+// ListStudentGuardians 学员详情里的家长账号列表（老师事后审核）。
+func (s *Server) ListStudentGuardians(ctx khttp.Context) error {
+	if _, err := s.requireStaff(ctx, false); err != nil {
+		return err
+	}
+	items, err := s.crm.ListStudentGuardians(ctx, ctx.Vars().Get("id"))
+	if err != nil {
+		return mapCRMBizError(ctx, err)
+	}
+	out := make([]map[string]any, 0, len(items))
+	for _, item := range items {
+		row := map[string]any{
+			"guardian_id": item.GuardianID, "phone": item.Phone, "name": item.Name,
+			"status": item.Status, "is_primary": item.IsPrimary,
+		}
+		if item.BoundAt != nil {
+			row["bound_at"] = item.BoundAt.UTC().Format("2006-01-02T15:04:05Z")
+		}
+		out = append(out, row)
+	}
+	return ctx.JSON(http.StatusOK, map[string]any{"items": out})
+}
+
+// UnbindStudentGuardian 解除学员与家长的绑定；家长无其他在读学员时置为停用。
+func (s *Server) UnbindStudentGuardian(ctx khttp.Context) error {
+	actor, err := s.requireStaff(ctx, true)
+	if err != nil {
+		return err
+	}
+	studentID := ctx.Vars().Get("id")
+	guardianID := ctx.Vars().Get("guardianId")
+	if err := s.crm.UnbindStudentGuardian(ctx, actor, studentID, guardianID); err != nil {
+		return mapCRMBizError(ctx, err)
+	}
+	s.ops.Record(ctx, actor, "guardian.unbind", "student", studentID, fmt.Sprintf(`{"guardian_id":%q}`, guardianID))
+	return ctx.JSON(http.StatusOK, map[string]any{"ok": true})
+}
+
+type studentGuardianStatusRequest struct {
+	Status string `json:"status"`
+}
+
+// SetStudentGuardianStatus 启用/停用家长账号（仅限该学员的已绑定家长）。
+func (s *Server) SetStudentGuardianStatus(ctx khttp.Context) error {
+	actor, err := s.requireStaff(ctx, true)
+	if err != nil {
+		return err
+	}
+	var req studentGuardianStatusRequest
+	if err := ctx.Bind(&req); err != nil {
+		return fail(ctx, http.StatusBadRequest, "BAD_REQUEST", "请求格式错误")
+	}
+	studentID := ctx.Vars().Get("id")
+	guardianID := ctx.Vars().Get("guardianId")
+	if err := s.crm.SetStudentGuardianStatus(ctx, actor, studentID, guardianID, req.Status); err != nil {
+		return mapCRMBizError(ctx, err)
+	}
+	s.ops.Record(ctx, actor, "guardian.status", "student", studentID, fmt.Sprintf(`{"guardian_id":%q,"status":%q}`, guardianID, req.Status))
+	return ctx.JSON(http.StatusOK, map[string]any{"ok": true, "status": req.Status})
+}
+
+// ListBindingCodes 发码记录（谁、何时、发给哪个学员、是否使用）。
+func (s *Server) ListBindingCodes(ctx khttp.Context) error {
+	if _, err := s.requireStaff(ctx, false); err != nil {
+		return err
+	}
+	items, err := s.crm.ListBindingCodes(ctx, ctx.Vars().Get("id"))
+	if err != nil {
+		return mapCRMBizError(ctx, err)
+	}
+	out := make([]map[string]any, 0, len(items))
+	for _, item := range items {
+		row := map[string]any{
+			"code": item.Code, "student_id": item.StudentID, "student_name": item.StudentName,
+			"created_by": item.CreatedBy, "created_by_name": item.CreatedByName,
+			"created_at":    item.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+			"expires_at":    item.ExpiresAt.UTC().Format("2006-01-02T15:04:05Z"),
+			"used_by_phone": item.UsedByPhone,
+		}
+		if item.UsedAt != nil {
+			row["used_at"] = item.UsedAt.UTC().Format("2006-01-02T15:04:05Z")
+		}
+		out = append(out, row)
+	}
+	return ctx.JSON(http.StatusOK, map[string]any{"items": out})
+}
+
 type guardianLoginRequest struct {
 	Phone    string `json:"phone"`
 	Code     string `json:"code"`
@@ -754,6 +883,8 @@ func mapCRMBizError(ctx khttp.Context, err error) error {
 		return fail(ctx, http.StatusBadRequest, "WEAK_PASSWORD", "密码长度需要 6~32 位")
 	case errors.Is(err, biz.ErrGuardianHasStudents):
 		return fail(ctx, http.StatusConflict, "GUARDIAN_HAS_STUDENTS", "该家长仍绑定在读学员，请先归档学员")
+	case errors.Is(err, biz.ErrBindingNotFound):
+		return fail(ctx, http.StatusNotFound, "BINDING_NOT_FOUND", "该学员与家长没有绑定关系")
 	case errors.Is(err, biz.ErrStudentHasLedger):
 		return fail(ctx, http.StatusConflict, "STUDENT_HAS_LESSON_LEDGER", "该学员有课时流水，请确认后带 force=1 重试")
 	default:

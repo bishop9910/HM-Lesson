@@ -103,20 +103,25 @@
   - 学习档案「应交 4 / 已交 0 / 已批 4」需核对「已交」是否只算待批，必要时改文案；
   - 工作台角标、时段页角标、预约审核列表数字需同源，避免「角标 1、列表空」。
 
-**待实现（2026-11-30 记录，未开工）：家长绑定多个学员**
+**待实现（2026-11-30，工作 1 后端已完成）：家长绑定多个学员**
 
 - 甲方明确一个家长可绑定多个学员（双胞胎/二胎），不能按“一家长一学员”设计。
 - 确定流程：老师发邀请码 → 家长凭码绑定（老师已知情，**不走待审批**）→ 家长确认/挑选学员 → 老师事后在「学员详情 → 家长账号」查看并审核（可解除/停用）。无邀请码的手机号自助申请仍走待审批。
-- 现状：`bind-request` 已 `active` 时只返回状态；家长端 `pages/bind/index.vue` 只有首次申请；老师端学员详情只有绑定码、没有已绑定家长列表；邀请码当前按学员生成，家长没有“挑选”步骤。
-- 选定方案 A：邀请码**按学员生成**；家长输码后展示该学员卡片确认绑定；双胞胎各发一个码；不做“通用码 + 全库挑选”。
-- 计划（4 次工作 / 4 次提交）：0 收尾 P0.7 → 1 后端邀请码加绑 + 学员家长账号接口 → 2 家长端加绑/多孩子切换 → 3 教师端家长账号审核 + 文档版本。前端两批开工前先加载 `frontend-design`、`ui-ux-pro-max` skill。
-- 本轮只记录，不改代码；细节见 TODO `P0.7-b`。
+- 选定方案 A：邀请码**按学员生成**；家长输码后展示该学员卡片确认绑定；双胞胎各发一码；不做“通用码 + 全库挑选”。
+- **工作 1（后端）已完成，未提交**：
+  - `biz/crm.go`：`BindingPreview`、`StudentGuardian`、`BindingCodeRecord`、`ErrBindingNotFound`；usecase 预览/加绑/列表/解绑/停用/发码记录。
+  - `data/crm.go`：`PreviewBindingCode`、`RedeemBindingCodeForGuardian`（同一家长幂等；解绑后可凭原码恢复；他人已用返回 `ErrCodeUsed`）、`ListStudentGuardians`、`UnbindStudentGuardian`（无在读学员→disabled）、`SetStudentGuardianStatus`、`ListBindingCodes`。
+  - 接口：`POST /api/v1/portal/binding-codes/preview`、`/redeem`；`GET /api/v1/students/{id}/guardians`、`PATCH/DELETE .../{guardianId}`、`GET /api/v1/students/{id}/binding-codes`。
+  - 权限：家长仅操作自己；列表/发码记录 staff；解除/停用/发码 owner。
+  - `biz/crm_binding_test.go` 覆盖输入校验、幂等、状态校验、解绑与发码记录。
+- 剩余：工作 2 家长端加绑/多孩子切换、工作 3 教师端家长账号列表与解除/停用；前端开工前加载 `frontend-design`、`ui-ux-pro-max`。
+- 细节见 TODO `P0.7-b` 与 `backend-requirements.md` §3.11。
 
 **待实现（2026-11-30 记录，未开工）：通知与录播练习**
 
 - 录播练习目前**不能由老师布置**：`tasks.course_type` 只有 `class/one_on_one`，`recording_submissions` 只能家长自主提交；需扩 `course_type=recording`，按 `course_tags` 含 recording 的学员发布，复用 `task_assignments/submissions` 与批阅。
 - 通知：`notifications.guardian_id NOT NULL`，教师维度未建；录播反馈、资料下发、老师通知均无微信投递；家长/教师端无红点。
-- 新增微信模板建议：`recording_reviewed`（学员/练习/反馈，不用 number 分数）、`material_published`（资料名/时间）、`notice_published`（标题/时间/内容）；录播练习发布复用现有 `task_published`。
+- 新增微信模板建议：`recording_reviewed`（学员/练习/反馈，不用 number 分数）、`material_published`（资料名/时间）、`notice_published`（标题/时间/内容）；录播练习发布**直接复用现有 `task_published` 模板与 ID**（`qV_nVYIcFpaTP71yWyu-6JvxPEhioIGjm2Ma8ULBP7w`），不新增模板、不改环境变量；其余模板待用户申请审核通过后再接。
 - 计划扩为 6 次工作 / 6 次提交，新增工作 4（录播练习）与工作 5（通知与红点）；细节与模板申请表见 TODO `P0.7-c`。
 
 ---

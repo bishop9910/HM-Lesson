@@ -560,6 +560,116 @@ func (r *crmRepo) RedeemBindingCode(ctx context.Context, phone, code string) (*b
 	return &guardian, students, nil
 }
 
+// PreviewBindingCode 校验邀请码并返回学员卡片，不标记已使用。
+func (r *crmRepo) PreviewBindingCode(ctx context.Context, guardianID, code string) (*biz.BindingPreview, error) {
+	var bc struct {
+		ID        string
+		StudentID string
+		ExpiresAt time.Time
+		UsedAt    sql.NullTime
+		UsedBy    sql.NullString
+	}
+	if err := r.db.WithContext(ctx).Raw(
+		`SELECT id,student_id,expires_at,used_at,used_by_guardian_id AS used_by FROM binding_codes WHERE code = ?`, code).
+		Scan(&bc).Error; err != nil {
+		return nil, err
+	}
+	if bc.ID == "" {
+		return nil, biz.ErrInvalidCode
+	}
+	var student studentRow
+	if err := r.db.WithContext(ctx).Raw(
+		"SELECT "+studentColumns+" FROM students WHERE id = ? AND archived_at IS NULL", bc.StudentID).
+		Scan(&student).Error; err != nil {
+		return nil, err
+	}
+	if student.ID == "" {
+		return nil, biz.ErrStudentNotFound
+	}
+	already := r.bindingExists(ctx, guardianID, bc.StudentID)
+	if bc.UsedAt.Valid {
+		if bc.UsedBy.String != guardianID {
+			return nil, biz.ErrCodeUsed
+		}
+		// 同一个家长重复查看自己用过的码：返回卡片；是否仍绑定以实际绑定关系为准。
+		return &biz.BindingPreview{Student: student.toBiz(), AlreadyBound: already}, nil
+	}
+	if time.Now().UTC().After(bc.ExpiresAt) {
+		return nil, biz.ErrCodeExpired
+	}
+	return &biz.BindingPreview{Student: student.toBiz(), AlreadyBound: already}, nil
+}
+
+// RedeemBindingCodeForGuardian 让已登录家长凭邀请码加绑学员；重复绑定幂等。
+func (r *crmRepo) RedeemBindingCodeForGuardian(ctx context.Context, guardianID, code string) (*biz.BindingPreview, error) {
+	var preview biz.BindingPreview
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var bc struct {
+			ID        string
+			StudentID string
+			ExpiresAt time.Time
+			UsedAt    sql.NullTime
+			UsedBy    sql.NullString
+		}
+		if err := tx.Raw(
+			`SELECT id,student_id,expires_at,used_at,used_by_guardian_id AS used_by FROM binding_codes WHERE code = ? FOR UPDATE`, code).
+			Scan(&bc).Error; err != nil {
+			return err
+		}
+		if bc.ID == "" {
+			return biz.ErrInvalidCode
+		}
+		var student studentRow
+		if err := tx.Raw("SELECT "+studentColumns+" FROM students WHERE id = ? AND archived_at IS NULL", bc.StudentID).
+			Scan(&student).Error; err != nil {
+			return err
+		}
+		if student.ID == "" {
+			return biz.ErrStudentNotFound
+		}
+		var g struct {
+			Status string
+		}
+		if err := tx.Raw("SELECT status FROM guardians WHERE id = ?", guardianID).Scan(&g).Error; err != nil {
+			return err
+		}
+		if g.Status == "" {
+			return biz.ErrGuardianNotFound
+		}
+		if bc.UsedAt.Valid {
+			if bc.UsedBy.String != guardianID {
+				return biz.ErrCodeUsed
+			}
+		} else if time.Now().UTC().After(bc.ExpiresAt) {
+			return biz.ErrCodeExpired
+		}
+		// 邀请码对同一个家长是幂等的；解绑后再次输同一个码也应允许恢复绑定。
+		if err := tx.Exec(`INSERT IGNORE INTO student_guardians (id,student_id,guardian_id,relation,is_primary) VALUES (?,?,?,'parent',0)`,
+			biz.NewID(), bc.StudentID, guardianID).Error; err != nil {
+			return err
+		}
+		if !bc.UsedAt.Valid {
+			if err := tx.Exec(`UPDATE binding_codes SET used_at=NOW(3), used_by_guardian_id=? WHERE id=?`, guardianID, bc.ID).Error; err != nil {
+				return err
+			}
+		}
+		if err := tx.Exec(`UPDATE guardians SET status='active', bound_at=COALESCE(bound_at,NOW(3)), rejected_reason=NULL WHERE id=?`, guardianID).Error; err != nil {
+			return err
+		}
+		var bound int64
+		if err := tx.Raw(`SELECT COUNT(*) FROM student_guardians WHERE guardian_id = ? AND student_id = ?`,
+			guardianID, bc.StudentID).Scan(&bound).Error; err != nil {
+			return err
+		}
+		preview = biz.BindingPreview{Student: student.toBiz(), AlreadyBound: bound > 0}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &preview, nil
+}
+
 func (r *crmRepo) GuardianByPhone(ctx context.Context, phone string) (*biz.GuardianRequest, error) {
 	var row struct {
 		ID           string
@@ -738,6 +848,145 @@ func splitConcat(s string) []string {
 		return nil
 	}
 	return strings.Split(s, ",")
+}
+
+// bindingExists 判断学员与家长是否已绑定。
+func (r *crmRepo) bindingExists(ctx context.Context, guardianID, studentID string) bool {
+	var n int64
+	if err := r.db.WithContext(ctx).Raw(
+		`SELECT COUNT(*) FROM student_guardians WHERE guardian_id = ? AND student_id = ?`,
+		guardianID, studentID).Scan(&n).Error; err != nil {
+		return false
+	}
+	return n > 0
+}
+
+// ListStudentGuardians 返回学员已绑定的家长（含停用），供老师事后审核。
+func (r *crmRepo) ListStudentGuardians(ctx context.Context, studentID string) ([]biz.StudentGuardian, error) {
+	var rows []struct {
+		GuardianID string
+		Phone      string
+		Name       string
+		Status     string
+		IsPrimary  bool
+		BoundAt    time.Time
+	}
+	err := r.db.WithContext(ctx).Raw(
+		`SELECT g.id AS guardian_id, g.phone, g.name, g.status, sg.is_primary, sg.created_at AS bound_at
+		   FROM student_guardians sg
+		   JOIN guardians g ON g.id = sg.guardian_id
+		  WHERE sg.student_id = ?
+		  ORDER BY FIELD(g.status,'active','disabled','pending','rejected'), sg.created_at`,
+		studentID).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make([]biz.StudentGuardian, 0, len(rows))
+	for _, row := range rows {
+		t := row.BoundAt
+		out = append(out, biz.StudentGuardian{
+			GuardianID: row.GuardianID, Phone: row.Phone, Name: row.Name,
+			Status: row.Status, IsPrimary: row.IsPrimary, BoundAt: &t,
+		})
+	}
+	return out, nil
+}
+
+// UnbindStudentGuardian 解除绑定；家长没有任何在读学员时置为停用。
+func (r *crmRepo) UnbindStudentGuardian(ctx context.Context, studentID, guardianID, actorID string) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		res := tx.Exec(`DELETE FROM student_guardians WHERE student_id = ? AND guardian_id = ?`, studentID, guardianID)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return biz.ErrBindingNotFound
+		}
+		return syncGuardianStatusTx(tx, guardianID)
+	})
+}
+
+// SetStudentGuardianStatus 启用/停用家长账号；要求该家长仍绑定此学员。
+func (r *crmRepo) SetStudentGuardianStatus(ctx context.Context, studentID, guardianID, status, actorID string) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var n int64
+		if err := tx.Raw(`SELECT COUNT(*) FROM student_guardians WHERE student_id = ? AND guardian_id = ?`,
+			studentID, guardianID).Scan(&n).Error; err != nil {
+			return err
+		}
+		if n == 0 {
+			return biz.ErrBindingNotFound
+		}
+		res := tx.Exec(`UPDATE guardians SET status = ? WHERE id = ?`, status, guardianID)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return biz.ErrGuardianNotFound
+		}
+		return nil
+	})
+}
+
+// ListBindingCodes 返回学员的发码记录（最近 50 条），供老师追溯“谁在何时给谁发过码”。
+func (r *crmRepo) ListBindingCodes(ctx context.Context, studentID string) ([]biz.BindingCodeRecord, error) {
+	var rows []struct {
+		Code          string
+		StudentID     string
+		StudentName   string
+		CreatedBy     string
+		CreatedByName string
+		CreatedAt     time.Time
+		ExpiresAt     time.Time
+		UsedAt        sql.NullTime
+		UsedByPhone   sql.NullString
+	}
+	err := r.db.WithContext(ctx).Raw(
+		`SELECT bc.code, bc.student_id, s.name AS student_name, bc.created_by,
+		        COALESCE(st.name, '') AS created_by_name,
+		        bc.created_at, bc.expires_at, bc.used_at, g.phone AS used_by_phone
+		   FROM binding_codes bc
+		   JOIN students s ON s.id = bc.student_id
+		   LEFT JOIN staff st ON st.id = bc.created_by
+		   LEFT JOIN guardians g ON g.id = bc.used_by_guardian_id
+		  WHERE bc.student_id = ?
+		  ORDER BY bc.created_at DESC
+		  LIMIT 50`, studentID).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make([]biz.BindingCodeRecord, 0, len(rows))
+	for _, row := range rows {
+		rec := biz.BindingCodeRecord{
+			Code: row.Code, StudentID: row.StudentID, StudentName: row.StudentName,
+			CreatedBy: row.CreatedBy, CreatedByName: row.CreatedByName,
+			CreatedAt: row.CreatedAt, ExpiresAt: row.ExpiresAt,
+			UsedByPhone: row.UsedByPhone.String,
+		}
+		if row.UsedAt.Valid {
+			t := row.UsedAt.Time
+			rec.UsedAt = &t
+		}
+		out = append(out, rec)
+	}
+	return out, nil
+}
+
+// syncGuardianStatusTx 按“是否仍有在读学员”重算家长状态，供解绑/删除学员共用。
+func syncGuardianStatusTx(tx *gorm.DB, guardianID string) error {
+	var active int64
+	if err := tx.Raw(
+		`SELECT COUNT(*) FROM student_guardians sg
+		   JOIN students s ON s.id = sg.student_id
+		  WHERE sg.guardian_id = ? AND s.archived_at IS NULL AND s.status = 'active'`,
+		guardianID).Scan(&active).Error; err != nil {
+		return err
+	}
+	status := "disabled"
+	if active > 0 {
+		status = "active"
+	}
+	return tx.Exec(`UPDATE guardians SET status = ? WHERE id = ?`, status, guardianID).Error
 }
 
 func (r *crmRepo) PortalHome(ctx context.Context, guardianID string) (*biz.PortalHome, error) {

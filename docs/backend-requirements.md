@@ -316,6 +316,20 @@ backend/
 - **任务筛选**：`GET /api/v1/tasks` 支持 `from/to/course_type/grade`；时间用 `COALESCE(due_at, created_at)`；`grade` 命中 `task_grades`；创建任务接受 `course_type`（class/one_on_one）与 `grades`，发布时按受众学员当前年级写 `task_grades`。
 - **时段详情**：`GET /api/v1/slots` 的 DTO 增加 `student_id/grade/guardian_name/attendance/consumed_at`；周视图仍复用 `from/to`，不做拖拽排课。
 
+### 3.11 家长多学员绑定与邀请码（2026-11-30，工作 1）
+
+> 决策：邀请码按学员生成（方案 A）；一个家长可绑定多个学员（双胞胎各发一码）；老师事后在「学员详情 → 家长账号」审核。
+
+- **邀请码**：`POST /api/v1/students/{id}/binding-codes`（owner）生成 6 位码，7 天有效、单次使用；`binding_codes` 记录 `created_by/created_at/expires_at/used_at/used_by_guardian_id`。
+- **家长预览**：`POST /api/v1/portal/binding-codes/preview`（guardian）body `{code}`；校验码有效且未被他人使用，返回 `{student, already_bound}`，不消耗邀请码。
+- **家长加绑**：`POST /api/v1/portal/binding-codes/redeem`（guardian）body `{code}`；同一家长重复提交幂等返回 `already_bound=true`；被他人使用返回 400 `CODE_USED`；过期 400 `CODE_EXPIRED`；绑定后家长恢复 `active` 并写 `bound_at`。
+- **学员家长列表**：`GET /api/v1/students/{id}/guardians`（staff）返回 `guardian_id/phone/name/status/is_primary/bound_at`（含停用）。
+- **解除绑定**：`DELETE /api/v1/students/{id}/guardians/{guardianId}`（owner）解除该学员与该家长的关系；无其他在读学员时家长置 `disabled`；无绑定返回 404 `BINDING_NOT_FOUND`。
+- **启用/停用**：`PATCH /api/v1/students/{id}/guardians/{guardianId}`（owner）body `{status}`，仅允许 `active|disabled`，且必须仍绑定该学员。
+- **发码记录**：`GET /api/v1/students/{id}/binding-codes`（staff）返回最近 50 条（码、发码老师、创建/过期/使用时间、使用者手机号）。
+- **无码申请**：手机号自助申请仍走 `pending` → 老师审批选学员（`/auth/bind-request` + `/guardians/{id}/approve`）。
+- `assistant` 可查看家长列表与发码记录，但解除/停用与发码需 `owner`。
+
 ## 4. 权限模型与安全
 
 ### 4.1 角色与主体

@@ -23,6 +23,8 @@ var (
 	ErrPasswordNotSet      = errors.New("password not set")
 	ErrGuardianHasStudents = errors.New("guardian still bound to students")
 	ErrStudentHasLedger    = errors.New("student has lesson ledger")
+	// ErrBindingNotFound 表示学员与家长之间没有绑定关系。
+	ErrBindingNotFound = errors.New("student guardian binding not found")
 	// ErrInvalidBatch 批量操作的 id 列表为空或超过上限。
 	ErrInvalidBatch = errors.New("invalid batch ids")
 )
@@ -99,6 +101,35 @@ type BindingCode struct {
 	Code      string
 	StudentID string
 	ExpiresAt time.Time
+}
+
+// BindingPreview 是家长输入邀请码后、确认绑定前看到的学员卡片。
+type BindingPreview struct {
+	Student      Student
+	AlreadyBound bool
+}
+
+// StudentGuardian 是学员详情里展示的已绑定家长。
+type StudentGuardian struct {
+	GuardianID string
+	Phone      string
+	Name       string
+	Status     string
+	IsPrimary  bool
+	BoundAt    *time.Time
+}
+
+// BindingCodeRecord 是老师端可查的发码记录。
+type BindingCodeRecord struct {
+	Code          string
+	StudentID     string
+	StudentName   string
+	CreatedBy     string
+	CreatedByName string
+	CreatedAt     time.Time
+	ExpiresAt     time.Time
+	UsedAt        *time.Time
+	UsedByPhone   string
 }
 
 type PortalHome struct {
@@ -222,6 +253,18 @@ type CRMRepo interface {
 	TouchGuardianLogin(ctx context.Context, guardianID string) error
 	CreateBindingCode(ctx context.Context, studentID, actorID string, ttl time.Duration) (*BindingCode, error)
 	RedeemBindingCode(ctx context.Context, phone, code string) (*GuardianRequest, []Student, error)
+	// PreviewBindingCode 校验邀请码并返回学员卡片，不消耗邀请码。
+	PreviewBindingCode(ctx context.Context, guardianID, code string) (*BindingPreview, error)
+	// RedeemBindingCodeForGuardian 让已登录家长凭邀请码加绑学员；重复绑定幂等。
+	RedeemBindingCodeForGuardian(ctx context.Context, guardianID, code string) (*BindingPreview, error)
+	// ListStudentGuardians 返回学员已绑定的家长（含停用），供老师事后审核。
+	ListStudentGuardians(ctx context.Context, studentID string) ([]StudentGuardian, error)
+	// UnbindStudentGuardian 解除学员与家长的绑定；家长无其他在读学员时置为停用。
+	UnbindStudentGuardian(ctx context.Context, studentID, guardianID, actorID string) error
+	// SetStudentGuardianStatus 启用/停用某个家长账号（需该学员仍与其绑定）。
+	SetStudentGuardianStatus(ctx context.Context, studentID, guardianID, status, actorID string) error
+	// ListBindingCodes 返回学员的发码记录（最近 50 条）。
+	ListBindingCodes(ctx context.Context, studentID string) ([]BindingCodeRecord, error)
 	GuardianByPhone(ctx context.Context, phone string) (*GuardianRequest, error)
 	// BindGuardianOpenID 记录网关注入的微信 openid，用于后续订阅消息投递。
 	BindGuardianOpenID(ctx context.Context, guardianID, openid string) error
@@ -672,6 +715,58 @@ func (uc *CRMUsecase) RejectGuardian(ctx context.Context, actor *Staff, guardian
 
 func (uc *CRMUsecase) CreateBindingCode(ctx context.Context, studentID, actorID string) (*BindingCode, error) {
 	return uc.repo.CreateBindingCode(ctx, studentID, actorID, 7*24*time.Hour)
+}
+
+// PreviewBindingCode 校验邀请码并返回学员卡片，不消耗邀请码。
+func (uc *CRMUsecase) PreviewBindingCode(ctx context.Context, guardianID, code string) (*BindingPreview, error) {
+	guardianID = strings.TrimSpace(guardianID)
+	code = strings.TrimSpace(code)
+	if guardianID == "" || len(code) != 6 {
+		return nil, ErrInvalidCode
+	}
+	return uc.repo.PreviewBindingCode(ctx, guardianID, code)
+}
+
+// RedeemBindingCodeForGuardian 让已登录家长加绑学员；已绑定同一学员时幂等返回。
+func (uc *CRMUsecase) RedeemBindingCodeForGuardian(ctx context.Context, guardianID, code string) (*BindingPreview, error) {
+	guardianID = strings.TrimSpace(guardianID)
+	code = strings.TrimSpace(code)
+	if guardianID == "" || len(code) != 6 {
+		return nil, ErrInvalidCode
+	}
+	return uc.repo.RedeemBindingCodeForGuardian(ctx, guardianID, code)
+}
+
+func (uc *CRMUsecase) ListStudentGuardians(ctx context.Context, studentID string) ([]StudentGuardian, error) {
+	if strings.TrimSpace(studentID) == "" {
+		return nil, ErrStudentNotFound
+	}
+	return uc.repo.ListStudentGuardians(ctx, studentID)
+}
+
+func (uc *CRMUsecase) UnbindStudentGuardian(ctx context.Context, actor *Staff, studentID, guardianID string) error {
+	if strings.TrimSpace(studentID) == "" || strings.TrimSpace(guardianID) == "" {
+		return ErrBindingNotFound
+	}
+	return uc.repo.UnbindStudentGuardian(ctx, studentID, guardianID, actor.ID)
+}
+
+func (uc *CRMUsecase) SetStudentGuardianStatus(ctx context.Context, actor *Staff, studentID, guardianID, status string) error {
+	status = strings.TrimSpace(status)
+	if status != "active" && status != "disabled" {
+		return ErrInvalidStudent
+	}
+	if strings.TrimSpace(studentID) == "" || strings.TrimSpace(guardianID) == "" {
+		return ErrBindingNotFound
+	}
+	return uc.repo.SetStudentGuardianStatus(ctx, studentID, guardianID, status, actor.ID)
+}
+
+func (uc *CRMUsecase) ListBindingCodes(ctx context.Context, studentID string) ([]BindingCodeRecord, error) {
+	if strings.TrimSpace(studentID) == "" {
+		return nil, ErrStudentNotFound
+	}
+	return uc.repo.ListBindingCodes(ctx, studentID)
 }
 
 // GuardianLoginByCode 允许家长用手机号 + 绑定码直接完成绑定并登录。
