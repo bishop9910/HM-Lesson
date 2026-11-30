@@ -827,6 +827,11 @@ func (r *crmRepo) DeleteGuardian(ctx context.Context, guardianID string) error {
 			return biz.ErrGuardianHasStudents
 		}
 		for _, stmt := range []string{
+			"DELETE FROM notice_receipts WHERE guardian_id = ?",
+			"DELETE FROM material_download_logs WHERE guardian_id = ?",
+			"DELETE FROM submissions WHERE submitted_by = ?",
+			"DELETE FROM bookings WHERE guardian_id = ?",
+			"UPDATE binding_codes SET used_by_guardian_id = NULL WHERE used_by_guardian_id = ?",
 			"DELETE FROM notification_deliveries WHERE guardian_id = ?",
 			"DELETE FROM subscription_grants WHERE guardian_id = ?",
 			"DELETE FROM notifications WHERE guardian_id = ?",
