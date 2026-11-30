@@ -215,6 +215,7 @@
 - [ ] N6 老师发通知 → 家长订阅消息（新模板 `notice_published`）
 - [ ] N7 红点：家长端消息中心/录播反馈/待办角标；教师端工作台待批阅/录播反馈/预约角标同源
 - [ ] N8 新模板申请说明 + `HM_WX_SUBSCRIBE_TEMPLATES` 扩展
+- [ ] N9 **教师删除权**：通知（含已有回执，级联删 `notice_receipts`）、任务（含已发布/已结束，级联删 `task_assignments`/`submissions`/相关通知）、单份作业提交都可被老师删除；二次确认 + 审计，家长端同步消失
 
 微信模板申请（条目：类型）
 | 用途 | 公共模板库搜索词 | 类型 | 关键词 |
@@ -241,7 +242,7 @@
   - commit `feat(teacher): 学员详情家长账号审核`
 - **工作 4 · 录播练习**：后端 `tasks.course_type=recording` + 按课程标签发布；教师端新建任务增加「录播」；家长任务列表/详情展示；ADR 更新
   - commit `feat(recording): 教师布置录播练习`
-- **工作 5 · 通知与红点**：`notifications` 加教师维度、资料/通知/录播反馈新模板、家长/教师红点；模板申请文档
+- **工作 5 · 通知与红点**：`notifications` 加教师维度、资料/通知/录播反馈新模板、家长/教师红点；模板申请文档；教师删除通知/任务/单份提交（含已回执、已批阅）
   - commit `feat(notify): 录播/资料/通知微信提醒与红点`
 
 每次提交前：`go build ./...`、`go vet ./...`、`go test ./...`、`gofmt -l .`、`vue-tsc --noEmit`；只本地 commit，不 push。

@@ -127,6 +127,7 @@
 - 通知：`notifications.guardian_id NOT NULL`，教师维度未建；录播反馈、资料下发、老师通知均无微信投递；家长/教师端无红点。
 - 新增微信模板建议：`recording_reviewed`（学员/练习/反馈，不用 number 分数）、`material_published`（资料名/时间）、`notice_published`（标题/时间/内容）；录播练习发布**直接复用现有 `task_published` 模板与 ID**（`qV_nVYIcFpaTP71yWyu-6JvxPEhioIGjm2Ma8ULBP7w`），不新增模板、不改环境变量；其余模板待用户申请审核通过后再接。
 - 计划扩为 6 次工作 / 6 次提交，新增工作 4（录播练习）与工作 5（通知与红点）；细节与模板申请表见 TODO `P0.7-c`。
+- 工作 5 追加**教师删除权**：通知（含已回执，级联 `notice_receipts`）、任务（含已发布/已结束，级联 `task_assignments`/`submissions`/相关通知）、单份作业提交均可由老师删除；二次确认 + 审计，家长端同步消失。
 
 ---
 
