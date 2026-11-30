@@ -679,6 +679,25 @@
 
 **遗留**：旧 `recording_submissions` 数据与表未删；旧 `recording_submissions` 的审计与删除接口保留只读代码，待清理。
 
+## ADR-041 教师站内提醒使用独立 `staff_notifications` 表
+
+**背景**：家长侧 `notifications` 以 `guardian_id` 为必填维度，教师没有 guardian 记录；家长已读与教师已读语义不同。若把教师提醒塞进同一张表，需要放宽 `guardian_id` 非空约束并给所有家长查询加 staff 过滤，容易串号。
+
+**决定**：
+- 新建 `staff_notifications(id, staff_id, student_id NULL, kind, title, body, ref_type, ref_id, read_at, created_at)`，独立于 `notifications`。
+- 写入时机：学员提交作业时给任务 `created_by` 写 `assignment_submitted`；后续预约申请、录播练习提交等教师需要处理的动作复用同一张表。
+- 读取：`GET /api/v1/staff/notifications`、`GET /unread-count`、`POST /read-all`、`POST /{id}/read`；仅 staff 可读自己的行。
+- 未读数用于教师工作台/消息页红点；家长侧仍用自己的 `notifications` 与消息中心。
+
+**理由**：两张表各自保持 `guardian_id`/`staff_id` 非空，权限查询简单；已读互不影响；后续给教师加订阅消息时也可独立扩展。
+
+**影响**：迁移 `000018`；`backend/internal/{biz,data,service}/staffnotice.go`；`data/task.go` 提交钩子；`cmd/hm/main.go` 四条路由；`server.New` 增参数。无破坏性变更。
+
+**回滚**：删四条路由与三层文件、`DROP TABLE staff_notifications` 即可；不影响家长通知。
+
+**遗留**：教师消息页/工作台统一红点、预约申请通知、微信订阅模板（录播反馈/资料/通知）尚未接入。
+
+
 
 
 

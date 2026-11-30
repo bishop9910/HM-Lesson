@@ -154,6 +154,10 @@
           "style": { "navigationBarTitleText": "通知" }
         },
         {
+          "path": "pages/messages/index",
+          "style": { "navigationBarTitleText": "消息中心" }
+        },
+        {
           "path": "pages/board/index",
           "style": { "navigationBarTitleText": "看板" }
         }

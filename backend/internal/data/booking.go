@@ -315,6 +315,21 @@ func (r *bookingRepo) CreateBooking(ctx context.Context, booking *biz.Booking, m
 			}
 			return err
 		}
+		var info struct {
+			StaffID     string
+			StudentName string
+		}
+		if err := tx.Raw(`SELECT s.staff_id, st.name AS student_name
+			FROM slots s JOIN students st ON st.id = ? WHERE s.id = ?`,
+			booking.StudentID, booking.SlotID).Scan(&info).Error; err == nil && info.StaffID != "" {
+			_ = tx.Exec(`INSERT INTO staff_notifications
+				(id, staff_id, student_id, kind, title, body, ref_type, ref_id, created_at)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW(3))`,
+				biz.NewID(), info.StaffID, booking.StudentID, "booking_requested",
+				"学员提交了预约申请",
+				info.StudentName+" 申请了 "+startAt.In(time.FixedZone("CST", 8*3600)).Format("01-02 15:04")+" 的时段",
+				"booking", booking.ID).Error
+		}
 		return nil
 	})
 }

@@ -27,6 +27,7 @@ type ActionKey =
   | "schedule"
   | "classes"
   | "notices"
+  | "messages"
   | "board"
   | "password"
   | "system";
@@ -46,6 +47,7 @@ const session = useSessionStore();
 const summary = ref<Summary | null>(null);
 const loading = ref(false);
 const errorText = ref("");
+const unread = ref(0);
 
 const roleLabel = computed(() =>
   session.role === "owner" ? "负责人" : session.role === "assistant" ? "助教" : "老师",
@@ -92,6 +94,7 @@ const actions = computed<ActionItem[]>(() => {
     { key: "schedule", title: "排课表", desc: "周课表、点名、课堂记录", icon: "排" },
     { key: "classes", title: "班课", desc: "班级、成员、出勤", icon: "班" },
     { key: "notices", title: "通知", desc: "发布通知、回执、催办", icon: "知" },
+    { key: "messages", title: "消息", desc: "学员提交、预约申请", icon: "信", badge: unread.value },
     { key: "board", title: "看板", desc: "客户结构、交付、待办", icon: "看" },
     { key: "guardians", title: "家长账号", desc: "审批、设密码、清理", icon: "家", ownerOnly: true },
     { key: "import", title: "导入学员", desc: "Excel 批量导入", icon: "导", ownerOnly: true },
@@ -125,6 +128,12 @@ async function load(): Promise<void> {
     }
     const res = await request<{ summary: Summary }>("/api/v1/dashboard/summary", "GET");
     summary.value = res.summary;
+    try {
+      const n = await request<{ count: number }>("/api/v1/staff/notifications/unread-count", "GET");
+      unread.value = n.count;
+    } catch {
+      unread.value = 0;
+    }
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       session.clear();
@@ -157,6 +166,7 @@ function go(key: ActionKey): void {
     schedule: "/pkg-teacher/pages/schedule/index",
     classes: "/pkg-teacher/pages/classes/index",
     notices: "/pkg-teacher/pages/notices/index",
+    messages: "/pkg-teacher/pages/messages/index",
     board: "/pkg-teacher/pages/board/index",
     password: "/pkg-teacher/pages/password/index",
     system: "/pkg-teacher/pages/system/index",
