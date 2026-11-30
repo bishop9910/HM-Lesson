@@ -113,12 +113,16 @@
   - `data/crm.go`：`PreviewBindingCode`、`RedeemBindingCodeForGuardian`（同一家长幂等；解绑后可凭原码恢复；他人已用返回 `ErrCodeUsed`）、`ListStudentGuardians`、`UnbindStudentGuardian`（无在读学员→disabled）、`SetStudentGuardianStatus`、`ListBindingCodes`。
   - 接口：`POST /api/v1/portal/binding-codes/preview`、`/redeem`；`GET /api/v1/students/{id}/guardians`、`PATCH/DELETE .../{guardianId}`、`GET /api/v1/students/{id}/binding-codes`。
   - 权限：家长仅操作自己；列表/发码记录 staff；解除/停用/发码 owner。
-- **工作 2（家长端）已完成，待提交**：
+- **工作 2（家长端）已完成**：`480e7bc`、`a15f632`（门户 SCSS 选择器修复），未 push。
   - 新增 `pages/portal/add-student.vue`：输 6 位码 → 预览学员卡 → 确认加绑；已绑定直接回门户。
   - 新增 `utils/portal-student.ts`：`readSelectedStudentId`/`writeSelectedStudentId`/`resolveStudentId`（参数→存储→首位，且仍在校验列表）、`gradeLabel`、`groupLabel`。
   - 门户首页「我的孩子」chips 切换 + 高亮 + 空态「添加学员」；任务/预约/录播/作业档案按 `student_id` 带参并在页内过滤；`vue-tsc` 通过。
   - 资料页暂未按孩子过滤（`/portal/materials` 仍是家长维度并集），留待后续。
-- 剩余：工作 3 教师端家长账号列表与解除/停用；工作 4/5 录播练习与通知。
+- **工作 3（教师端）已完成，待提交**：
+  - `pkg-teacher/pages/student/index.vue` 新增「家长账号」区：`GET /students/{id}/guardians` 列出手机号/状态/绑定时间；owner 可「停用/启用」（`PATCH .../{guardianId}`）与「解除」（`DELETE .../{guardianId}`），均二次确认。
+  - assistant 只读；无绑定显示空态；绑定码提示补充“已登录家长可在门户「添加学员」输入此码加绑”。
+  - `vue-tsc --noEmit` 通过。
+- 剩余：工作 4/5 录播练习与通知。
 - 细节见 TODO `P0.7-b` 与 `backend-requirements.md` §3.11。
 
 **待实现（2026-11-30 记录，未开工）：通知与录播练习**

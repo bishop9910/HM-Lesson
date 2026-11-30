@@ -66,6 +66,15 @@ interface RecordingService {
   note: string;
 }
 
+interface StudentGuardian {
+  guardian_id: string;
+  phone: string;
+  name: string;
+  status: string;
+  is_primary: boolean;
+  bound_at?: string;
+}
+
 const gradeLabels: Record<string, string> = {
   c1: "初一", c2: "初二", c3: "初三",
   g1: "高一", g2: "高二", g3: "高三", other: "其他",
@@ -108,6 +117,9 @@ const learnTab = ref<"observations" | "homework" | "recording">("observations");
 const observations = ref<Observation[]>([]);
 const homework = ref<HomeworkSummary | null>(null);
 const recordingServices = ref<RecordingService[]>([]);
+const guardians = ref<StudentGuardian[]>([]);
+const guardiansLoading = ref(false);
+const guardianBusyId = ref("");
 const learningLoading = ref(false);
 const obsOpen = ref(false);
 const obsForm = ref({ observed_at: "", category: "study", content: "", visible: false });
@@ -171,6 +183,7 @@ async function load(): Promise<void> {
     );
     student.value = res.student;
     follows.value = res.follow_ups;
+    void loadGuardians();
     if (observations.value.length === 0) void loadLearning("observations");
   } catch (err) {
     errorText.value = err instanceof ApiError ? err.message : "加载失败";
@@ -370,6 +383,66 @@ async function submitFollow(): Promise<void> {
     uni.showToast({ title: err instanceof ApiError ? err.message : "记录失败", icon: "none" });
   } finally {
     saving.value = false;
+  }
+}
+
+async function loadGuardians(): Promise<void> {
+  if (!studentId.value) return;
+  guardiansLoading.value = true;
+  try {
+    const res = await request<{ items: StudentGuardian[] }>(
+      `/api/v1/students/${studentId.value}/guardians`,
+      "GET",
+    );
+    guardians.value = res.items;
+  } catch (err) {
+    uni.showToast({ title: err instanceof ApiError ? err.message : "家长账号加载失败", icon: "none" });
+  } finally {
+    guardiansLoading.value = false;
+  }
+}
+
+function guardianStatusLabel(status: string): string {
+  return status === "active" ? "正常" : "已停用";
+}
+
+async function toggleGuardian(item: StudentGuardian): Promise<void> {
+  const next = item.status === "active" ? "disabled" : "active";
+  const action = next === "disabled" ? "停用" : "启用";
+  const ok = await confirmModal(
+    `${action}家长账号`,
+    `确认${action}「${item.phone}」？${next === "disabled" ? "停用后该家长无法登录门户。" : "启用后家长可恢复登录。"}`,
+    action,
+  );
+  if (!ok) return;
+  guardianBusyId.value = item.guardian_id;
+  try {
+    await request(`/api/v1/students/${studentId.value}/guardians/${item.guardian_id}`, "PATCH", { status: next });
+    await loadGuardians();
+    uni.showToast({ title: `已${action}`, icon: "success" });
+  } catch (err) {
+    uni.showToast({ title: err instanceof ApiError ? err.message : `${action}失败`, icon: "none" });
+  } finally {
+    guardianBusyId.value = "";
+  }
+}
+
+async function unbindGuardian(item: StudentGuardian): Promise<void> {
+  const ok = await confirmModal(
+    "解除家长绑定",
+    `解除后「${item.phone}」将看不到该学员；若家长没有其他在读学员，账号会自动停用。`,
+    "解除绑定",
+  );
+  if (!ok) return;
+  guardianBusyId.value = item.guardian_id;
+  try {
+    await request(`/api/v1/students/${studentId.value}/guardians/${item.guardian_id}`, "DELETE");
+    await loadGuardians();
+    uni.showToast({ title: "已解除", icon: "success" });
+  } catch (err) {
+    uni.showToast({ title: err instanceof ApiError ? err.message : "解除失败", icon: "none" });
+  } finally {
+    guardianBusyId.value = "";
   }
 }
 
@@ -578,6 +651,32 @@ async function deleteStudent(): Promise<void> {
         </template>
       </view>
 
+      <view class="section">
+        <view class="section-head">
+          <text class="section-title">家长账号</text>
+          <text class="section-count">{{ guardians.length }} 位</text>
+        </view>
+        <view v-if="guardiansLoading" class="hint">加载中…</view>
+        <view v-else-if="!guardians.length" class="hint">家长还没有绑定。生成绑定码交给家长，家长登录后可凭码加绑。</view>
+        <view v-for="g in guardians" :key="g.guardian_id" class="guardian">
+          <view class="guardian-main">
+            <view class="guardian-top">
+              <text class="guardian-phone">{{ g.phone }}</text>
+              <text class="guardian-status" :class="{ off: g.status !== 'active' }">{{ guardianStatusLabel(g.status) }}</text>
+            </view>
+            <text class="guardian-meta">
+              {{ g.name || "未填姓名" }}{{ g.bound_at ? ` · ${fmtDay(g.bound_at)} 绑定` : "" }}
+            </text>
+          </view>
+          <view v-if="session.isOwner" class="guardian-actions">
+            <text class="guardian-action" @click="toggleGuardian(g)">
+              {{ guardianBusyId === g.guardian_id ? "处理中…" : g.status === "active" ? "停用" : "启用" }}
+            </text>
+            <text class="guardian-action danger-text" @click="unbindGuardian(g)">解除</text>
+          </view>
+        </view>
+      </view>
+
       <view v-if="session.isOwner" class="section">
         <view class="section-head">
           <text class="section-title">家长绑定码</text>
@@ -585,9 +684,9 @@ async function deleteStudent(): Promise<void> {
         </view>
         <view v-if="code" class="code-box" @click="copyCode">
           <text class="code">{{ code }}</text>
-          <text class="code-hint">有效期至 {{ codeExpires }}，点击复制。家长用手机号 + 此码登录。</text>
+          <text class="code-hint">有效期至 {{ codeExpires }}，点击复制。新家长用手机号 + 此码登录；已登录家长可在门户「添加学员」输入此码加绑。</text>
         </view>
-        <view v-else class="hint">生成 6 位一次性绑定码，交给家长完成绑定。</view>
+        <view v-else class="hint">生成 6 位一次性绑定码，交给家长完成绑定或加绑第二个孩子。</view>
       </view>
 
       <view v-if="session.isOwner" class="section danger">
@@ -999,8 +1098,7 @@ async function deleteStudent(): Promise<void> {
   color: #b91c1c;
 }
 
-.hero-tags { display: flex; gap: 10rpx; margin-top: 10rpx; }
-.hero-tag { padding: 4rpx 14rpx; border-radius: 999rpx; font-size: 21rpx; background: rgba(255, 255, 255, 0.16); color: #ccfbf1; }
+.hero-tags { display: flex; gap: 10rpx; margin-top: 10rpx; }.hero-tag { padding: 4rpx 14rpx; border-radius: 999rpx; font-size: 21rpx; background: rgba(255, 255, 255, 0.16); color: #ccfbf1; }
 .tabs { display: flex; gap: 8rpx; margin: 8rpx 0 18rpx; border-bottom: 1rpx solid $hm-rule; }
 .tab { padding: 12rpx 24rpx; font-size: 25rpx; color: $hm-muted; border-bottom: 3rpx solid transparent; }
 .tab.on { color: $hm-primary-strong; border-bottom-color: $hm-primary; font-weight: 600; }
@@ -1017,4 +1115,77 @@ async function deleteStudent(): Promise<void> {
 .switch-row { display: flex; justify-content: space-between; align-items: center; padding: 20rpx 4rpx; }
 .switch { font-size: 25rpx; color: $hm-muted; }
 .switch.on { color: $hm-primary-strong; font-weight: 600; }
+
+.section-count {
+  font-size: 22rpx;
+  color: $hm-muted;
+}
+
+.guardian {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  padding: 20rpx 0;
+  border-bottom: 1rpx solid $hm-rule;
+}
+
+.guardian:last-child {
+  border-bottom: 0;
+}
+
+.guardian-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.guardian-top {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+}
+
+.guardian-phone {
+  font-size: 29rpx;
+  font-weight: 600;
+  color: $hm-ink;
+}
+
+.guardian-status {
+  padding: 4rpx 14rpx;
+  border-radius: 999rpx;
+  font-size: 20rpx;
+  color: $hm-primary-strong;
+  background: rgba(15, 118, 110, 0.1);
+}
+
+.guardian-status.off {
+  color: #9a3412;
+  background: rgba(154, 52, 18, 0.1);
+}
+
+.guardian-meta {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 22rpx;
+  color: $hm-muted;
+}
+
+.guardian-actions {
+  display: flex;
+  gap: 8rpx;
+  flex-shrink: 0;
+}
+
+.guardian-action {
+  min-width: 44px;
+  padding: 14rpx 16rpx;
+  text-align: center;
+  font-size: 23rpx;
+  color: $hm-primary-strong;
+}
+
+.danger-text {
+  color: #b91c1c;
+}
 </style>
