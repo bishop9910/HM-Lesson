@@ -130,6 +130,7 @@ func main() {
 	router.PATCH("/api/v1/task-templates/{id}", authSrv.UpdateTemplate)
 	router.DELETE("/api/v1/task-templates/{id}", authSrv.DeleteTemplate)
 	router.POST("/api/v1/assignments/{id}/review", authSrv.ReviewAssignment)
+	router.DELETE("/api/v1/assignments/{id}/submissions", authSrv.DeleteAssignmentSubmissions)
 	// M10-C：旧录播提交链路只读保留；练习已改为任务下发（ADR-040）。
 	router.GET("/api/v1/recording-services", authSrv.ListAllRecordingServices)
 	router.GET("/api/v1/recording-submissions", authSrv.ListRecordingSubmissions)

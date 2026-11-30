@@ -230,12 +230,29 @@ func (s *Server) CloseTask(ctx khttp.Context) error {
 }
 
 func (s *Server) DeleteTask(ctx khttp.Context) error {
-	if _, err := s.requireStaff(ctx, false); err != nil {
+	staff, err := s.requireStaff(ctx, false)
+	if err != nil {
 		return err
 	}
-	if err := s.tasks.Delete(ctx, ctx.Vars().Get("id")); err != nil {
+	id := ctx.Vars().Get("id")
+	if err := s.tasks.Delete(ctx, id); err != nil {
 		return mapTaskError(ctx, err)
 	}
+	s.ops.Record(ctx, staff, "task.delete", "task", id, `{"ok":true}`)
+	return ctx.JSON(http.StatusOK, map[string]any{"ok": true})
+}
+
+// DeleteAssignmentSubmissions 删除单份作业的全部提交，assignment 回到待提交。
+func (s *Server) DeleteAssignmentSubmissions(ctx khttp.Context) error {
+	staff, err := s.requireStaff(ctx, false)
+	if err != nil {
+		return err
+	}
+	id := ctx.Vars().Get("id")
+	if err := s.tasks.DeleteSubmissions(ctx, id); err != nil {
+		return mapTaskError(ctx, err)
+	}
+	s.ops.Record(ctx, staff, "assignment.submissions.delete", "assignment", id, `{"ok":true}`)
 	return ctx.JSON(http.StatusOK, map[string]any{"ok": true})
 }
 

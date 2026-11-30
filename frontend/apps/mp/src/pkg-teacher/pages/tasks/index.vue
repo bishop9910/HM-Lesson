@@ -309,17 +309,17 @@ function cancelSelect(): void {
 }
 
 const pickedTasks = computed(() => tasks.value.filter((t) => picked.value.includes(t.id)));
-const pickedDeletable = computed(() => pickedTasks.value.filter((t) => t.status === "draft" || t.status === "closed"));
+const pickedDeletable = computed(() => pickedTasks.value);
 const pickedPublished = computed(() => pickedTasks.value.filter((t) => t.status === "published"));
 
 async function batchDeleteTasks(): Promise<void> {
   if (!pickedDeletable.value.length) {
-    uni.showToast({ title: "选中的任务里没有可删除的草稿或已结束任务", icon: "none" });
+    uni.showToast({ title: "请先选择要删除的任务", icon: "none" });
     return;
   }
   const res = await uni.showModal({
     title: "删除任务",
-    content: `删除选中的 ${pickedDeletable.value.length} 个任务？已结束任务会连同提交记录、评分、评语一起删除，无法恢复。`,
+    content: `删除选中的 ${pickedDeletable.value.length} 个任务？提交记录、评分、评语和相关通知会一起删除，无法恢复。`,
     confirmText: "删除",
     confirmColor: "#b91c1c",
   });

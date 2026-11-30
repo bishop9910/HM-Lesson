@@ -182,14 +182,11 @@ func (uc *NoticeUsecase) Update(ctx context.Context, noticeID string, in NoticeI
 	return notice, nil
 }
 
-// Delete 删除草稿。
+// Delete 删除通知；已发送/已有回执也允许，教师二次确认后连带回执一起删。
 func (uc *NoticeUsecase) Delete(ctx context.Context, noticeID string) error {
 	notice, err := uc.repo.GetNotice(ctx, strings.TrimSpace(noticeID))
 	if err != nil {
 		return err
-	}
-	if notice.Status != NoticeDraft {
-		return ErrNoticeState
 	}
 	return uc.repo.DeleteNotice(ctx, notice.ID)
 }

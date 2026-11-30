@@ -137,6 +137,7 @@
 - 新增微信模板建议：`recording_reviewed`（学员/练习/反馈，不用 number 分数）、`material_published`（资料名/时间）、`notice_published`（标题/时间/内容）；录播练习发布**直接复用现有 `task_published` 模板与 ID**（`qV_nVYIcFpaTP71yWyu-6JvxPEhioIGjm2Ma8ULBP7w`），不新增模板、不改环境变量；其余模板待用户申请审核通过后再接。
 - 计划 6 次工作 / 7 次提交（工作 5 拆两个 commit：通知红点 + 录播重构）；新增工作 4（录播练习）与工作 5（通知、红点、录播重构）；细节与模板申请表见 TODO `P0.7-c`。
 - 工作 5 追加**教师删除权**：通知（含已回执，级联 `notice_receipts`）、任务（含已发布/已结束，级联 `task_assignments`/`submissions`/相关通知）、单份作业提交均可由老师删除；二次确认 + 审计，家长端同步消失。
+- 教师删除权已落地（2026-11-30，未提交）：`DELETE /api/v1/assignments/{id}/submissions`；任务删除任意状态；通知删除任意状态并级联回执/站内提醒；小程序通知页删除常显、任务批量删除放开全部状态、任务详情每份提交加「删除提交」。
 
 **工作 5 重构：录播提交改为教师任务下发（2026-11-30 用户明确）**
 

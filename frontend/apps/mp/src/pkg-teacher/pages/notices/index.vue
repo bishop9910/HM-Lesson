@@ -160,6 +160,13 @@ async function remind(): Promise<void> {
 }
 
 async function deleteNotice(item: NoticeItem): Promise<void> {
+  const confirmed = await uni.showModal({
+    title: "删除通知",
+    content: "删除后家长端不再显示，已回执记录一并删除，无法恢复。",
+    confirmText: "删除",
+    confirmColor: "#b91c1c",
+  });
+  if (!confirmed.confirm) return;
   try {
     await request<{ ok: boolean }>(`/api/v1/notices/${item.id}`, "DELETE");
     uni.showToast({ title: "已删除", icon: "none" });
@@ -207,8 +214,8 @@ onShow(() => {
       </text>
       <view class="actions">
         <text v-if="item.status === 'draft'" class="link" @tap="send(item)">发送</text>
-        <text v-if="item.status === 'draft'" class="link danger" @tap="deleteNotice(item)">删除</text>
         <text v-if="item.status === 'sent'" class="link" @tap="openReceipts(item)">回执</text>
+        <text class="link danger" @tap="deleteNotice(item)">删除</text>
       </view>
     </view>
 

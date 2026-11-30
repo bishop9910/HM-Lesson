@@ -193,17 +193,20 @@ func (s *Server) UpdateNotice(ctx khttp.Context) error {
 	return ctx.JSON(http.StatusOK, map[string]any{"notice": toNoticeDTO(notice)})
 }
 
-// DeleteNotice 删除草稿。
+// DeleteNotice 删除通知（草稿/已发送均可，连带回执）。
 func (s *Server) DeleteNotice(ctx khttp.Context) error {
-	if _, err := s.requireStaff(ctx, false); err != nil {
+	staff, err := s.requireStaff(ctx, false)
+	if err != nil {
 		return err
 	}
 	if err := s.requireNotices(ctx); err != nil {
 		return err
 	}
-	if err := s.notices.Delete(ctx, ctx.Vars().Get("id")); err != nil {
+	id := ctx.Vars().Get("id")
+	if err := s.notices.Delete(ctx, id); err != nil {
 		return mapNoticeError(ctx, err)
 	}
+	s.ops.Record(ctx, staff, "notice.delete", "notice", id, `{"ok":true}`)
 	return ctx.JSON(http.StatusOK, map[string]any{"ok": true})
 }
 

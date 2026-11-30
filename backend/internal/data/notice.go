@@ -142,14 +142,22 @@ func (r *noticeRepo) UpdateNotice(ctx context.Context, notice *biz.Notice) error
 }
 
 func (r *noticeRepo) DeleteNotice(ctx context.Context, noticeID string) error {
-	res := r.db.WithContext(ctx).Exec(`DELETE FROM notices WHERE id = ? AND status = 'draft'`, noticeID)
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return biz.ErrNoticeNotFound
-	}
-	return nil
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("DELETE FROM notice_receipts WHERE notice_id = ?", noticeID).Error; err != nil {
+			return err
+		}
+		if err := tx.Exec("DELETE FROM notifications WHERE ref_type='notice' AND ref_id=?", noticeID).Error; err != nil {
+			return err
+		}
+		res := tx.Exec("DELETE FROM notices WHERE id = ?", noticeID)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return biz.ErrNoticeNotFound
+		}
+		return nil
+	})
 }
 
 // SendNotice 事务内：解析受众 → 建回执 → 写家长消息中心 → 置 sent。

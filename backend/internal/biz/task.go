@@ -135,6 +135,8 @@ type TaskRepo interface {
 	ListAssignments(ctx context.Context, taskID string) ([]TaskAssignment, error)
 	ReviewQueue(ctx context.Context, limit int) ([]TaskAssignment, error)
 	ReviewAssignment(ctx context.Context, assignmentID, reviewerID string, score *float64, comment, returnReason string, reviewFileIDs []string) error
+	// DeleteSubmissions 删除某份作业的全部提交，并把 assignment 恢复为待提交。
+	DeleteSubmissions(ctx context.Context, assignmentID string) error
 
 	PortalTasks(ctx context.Context, guardianID string) ([]TaskAssignment, error)
 	PortalTask(ctx context.Context, guardianID, assignmentID string) (*TaskAssignment, error)
@@ -252,17 +254,23 @@ func (u *TaskUsecase) Close(ctx context.Context, id string) error {
 	return u.repo.SetTaskStatus(ctx, id, TaskPublished, TaskClosed)
 }
 
-// Delete 允许删除草稿与已结束任务；已发布任务必须先结束。
-// 已结束任务会连同 assignment 与提交历史一起删除，前端必须二次确认。
+// Delete 允许删除任意状态任务（草稿/已发布/已结束）。
+// 会连同 assignment 与提交历史一起删除，前端必须二次确认。
 func (u *TaskUsecase) Delete(ctx context.Context, id string) error {
-	t, err := u.repo.GetTask(ctx, id)
+	_, err := u.repo.GetTask(ctx, id)
 	if err != nil {
 		return err
 	}
-	if t.Status != TaskDraft && t.Status != TaskClosed {
-		return ErrTaskState
-	}
 	return u.repo.DeleteTask(ctx, id)
+}
+
+// DeleteSubmissions 删除单份作业的全部提交，assignment 回到待提交。
+func (u *TaskUsecase) DeleteSubmissions(ctx context.Context, assignmentID string) error {
+	assignmentID = strings.TrimSpace(assignmentID)
+	if assignmentID == "" {
+		return ErrInvalidTask
+	}
+	return u.repo.DeleteSubmissions(ctx, assignmentID)
 }
 
 func (u *TaskUsecase) Detail(ctx context.Context, id string) (*TaskDetail, error) {

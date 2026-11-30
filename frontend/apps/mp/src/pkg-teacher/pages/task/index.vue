@@ -191,13 +191,14 @@ async function closeTask(): Promise<void> {
 }
 
 async function deleteTask(): Promise<void> {
-  const closed = task.value?.status === "closed";
+  const status = task.value?.status;
   const confirmed = await new Promise<boolean>((resolve) => {
     uni.showModal({
-      title: closed ? "删除已结束任务" : "删除草稿",
-      content: closed
-        ? "该任务已结束，删除后提交记录、评分、评语会一并删除，且无法恢复。确定删除？"
-        : "草稿删除后无法恢复，确定删除？",
+      title: "删除任务",
+      content:
+        status === "published"
+          ? "该任务正在下发中，删除后学员的提交记录、评分、评语和相关通知会一并删除，且无法恢复。确定删除？"
+          : "删除后提交记录、评分、评语和相关通知会一并删除，且无法恢复。确定删除？",
       confirmText: "删除",
       confirmColor: "#b91c1c",
       success: (r) => resolve(Boolean(r.confirm)),
@@ -216,6 +217,23 @@ async function deleteTask(): Promise<void> {
 
 function preview(urls: string[], current: string): void {
   uni.previewImage({ urls, current });
+}
+
+async function deleteSubmissions(a: Assignment): Promise<void> {
+  const confirmed = await uni.showModal({
+    title: "删除提交",
+    content: `删除 ${a.student_name} 的提交记录？文字、图片、评分和评语都会清空，学员会回到「待提交」，无法恢复。`,
+    confirmText: "删除",
+    confirmColor: "#b91c1c",
+  });
+  if (!confirmed.confirm) return;
+  try {
+    await request(`/api/v1/assignments/${a.id}/submissions`, "DELETE");
+    uni.showToast({ title: "提交已删除", icon: "success" });
+    await load();
+  } catch (e) {
+    uni.showToast({ title: e instanceof ApiError ? e.message : "删除失败", icon: "none" });
+  }
 }
 
 const submittedList = computed(() => assignments.value.filter((a) => a.status === "submitted"));
@@ -257,7 +275,7 @@ onLoad((options) => {
         </view>
         <view class="bar"><view class="bar-in" :style="{ width: `${Math.round((stats?.rate || 0) * 100)}%` }" /></view>
         <button v-if="task.status === 'published'" class="ghost close" @tap="closeTask">结束任务</button>
-        <button v-if="task.status !== 'published'" class="danger-btn close" @tap="deleteTask">{{ task.status === "closed" ? "删除已结束任务" : "删除草稿" }}</button>
+        <button class="danger-btn close" @tap="deleteTask">删除任务</button>
       </view>
 
       <view class="section-head">
@@ -292,6 +310,7 @@ onLoad((options) => {
         </view>
         <button v-if="a.status === 'submitted'" class="primary review" @tap="openReview(a)">批阅</button>
         <button v-else-if="a.status === 'returned'" class="ghost review" disabled>已打回，等待重交</button>
+        <text v-if="a.submission" class="delete-sub" @tap="deleteSubmissions(a)">删除提交</text>
       </view>
 
       <view v-if="assignments.length === 0" class="hint">还没有下发记录</view>
@@ -400,6 +419,7 @@ onLoad((options) => {
 .reviewed { margin-top: 12rpx; font-size: 24rpx; color: #334155; display: flex; flex-direction: column; gap: 6rpx; }
 .danger-text, .late { color: $hm-danger; }
 .review { margin-top: 16rpx; }
+.delete-sub { display: block; margin-top: 14rpx; text-align: center; font-size: 23rpx; color: $hm-danger; }
 .hint { color: $hm-muted; text-align: center; padding: 40rpx 0; }
 .hint.error { color: $hm-danger; }
 .mask { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); display: flex; align-items: flex-end; z-index: 20; }

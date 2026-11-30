@@ -215,7 +215,7 @@
 - [ ] N6 老师发通知 → 家长订阅消息（新模板 `notice_published`）
 - [ ] N7 红点：家长端消息中心/录播反馈/待办角标；教师端工作台待批阅/录播反馈/预约角标同源
 - [ ] N8 新模板申请说明 + `HM_WX_SUBSCRIBE_TEMPLATES` 扩展
-- [ ] N9 **教师删除权**：通知（含已有回执，级联删 `notice_receipts`）、任务（含已发布/已结束，级联删 `task_assignments`/`submissions`/相关通知）、单份作业提交都可被老师删除；二次确认 + 审计，家长端同步消失
+- [x] N9 **教师删除权**：通知（含已有回执，级联删 `notice_receipts`）、任务（含已发布/已结束，级联删 `task_assignments`/`submissions`/相关通知）、单份作业提交都可被老师删除；二次确认 + 审计，家长端同步消失（提交 `feat(teacher): 通知/任务/提交删除权`）
 - [x] N10 **录播提交流重构（工作 5，用户 2026-11-30 明确）**：录播提交不是学生自发上传，而是**老师先发布录播练习任务**，学生再在任务下提交。已按下面方案重构（旧表待清理）：
   - [x] 后端：`tasks.course_type` 允许 `recording`；发布按 `course_tags` 含 recording 下发（也允许老师手动选）；提交/批阅复用 `task_assignments`/`submissions`（`file_ids` 已支持图片）。
   - [x] 教师端：「录播练习」页改为读取 `GET /reviews` 中 `course_type=recording` 的待批阅队列，进入任务详情批阅；工作台入口文案同步。
@@ -251,7 +251,8 @@
   - commit `feat(recording): 教师布置录播练习`
 - **工作 5 · 通知、红点与录播重构**：`notifications` 加教师维度、资料/通知/录播反馈新模板、家长/教师红点；模板申请文档；教师删除通知/任务/单份提交（含已回执、已批阅）；**N10 录播提交流重构**——老师发录播练习任务、学生任务下提交，复用 `tasks/task_assignments/submissions`，旧 `recording_submissions` 自主上传链路停写并下线
   - [x] N10 前端两页已切任务体系、旧写路由已移除（2026-11-30，未提交）
-  - [ ] 教师删除权 N9、通知教师维度与新模板、红点
+  - [x] 教师删除权 N9（通知/任务/单份提交，后端 + 小程序，2026-11-30）
+  - [ ] 通知教师维度与新模板、红点
   - commit `feat(notify): 录播/资料/通知微信提醒与红点`
   - commit `refactor(recording): 录播练习改为教师任务下发`
 

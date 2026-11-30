@@ -164,19 +164,15 @@ func (r *TaskRepo) SetTaskStatus(ctx context.Context, id, from, to string) error
 	return nil
 }
 
-// DeleteTask 删除草稿或已结束任务；已结束任务连同 assignment 与提交历史一起删除。
+// DeleteTask 删除任意状态任务，连同 assignment 与提交历史一起删除。
 func (r *TaskRepo) DeleteTask(ctx context.Context, id string) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var status string
-		err := tx.Raw("SELECT status FROM tasks WHERE id=? FOR UPDATE", id).Row().Scan(&status)
-		if err == sql.ErrNoRows {
-			return biz.ErrTaskNotFound
-		}
-		if err != nil {
+		var exists int
+		if err := tx.Raw("SELECT COUNT(*) FROM tasks WHERE id=? FOR UPDATE", id).Row().Scan(&exists); err != nil {
 			return err
 		}
-		if status != biz.TaskDraft && status != biz.TaskClosed {
-			return biz.ErrTaskState
+		if exists == 0 {
+			return biz.ErrTaskNotFound
 		}
 		if err := tx.Exec(`
 DELETE FROM notifications
@@ -198,6 +194,29 @@ WHERE (ref_type='task' AND ref_id=?)
 			return biz.ErrTaskNotFound
 		}
 		return nil
+	})
+}
+
+func (r *TaskRepo) DeleteSubmissions(ctx context.Context, assignmentID string) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var exists int
+		if err := tx.Raw("SELECT COUNT(*) FROM task_assignments WHERE id=? FOR UPDATE", assignmentID).Row().Scan(&exists); err != nil {
+			return err
+		}
+		if exists == 0 {
+			return biz.ErrAssignmentNotFound
+		}
+		if err := tx.Exec("DELETE FROM submissions WHERE assignment_id=?", assignmentID).Error; err != nil {
+			return err
+		}
+		if err := tx.Exec("DELETE FROM notifications WHERE ref_type='assignment' AND ref_id=?", assignmentID).Error; err != nil {
+			return err
+		}
+		return tx.Exec(`
+UPDATE task_assignments
+SET status='pending', submitted_at=NULL, reviewed_at=NULL, score=NULL,
+    comment='', return_reason='', review_file_ids=NULL
+WHERE id=?`, assignmentID).Error
 	})
 }
 
