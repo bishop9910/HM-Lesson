@@ -42,6 +42,15 @@ const bookingStatusLabels: Record<string, string> = {
   cancelled: "已取消",
   completed: "已消课",
 };
+const gradeLabels: Record<string, string> = {
+  c1: "初一",
+  c2: "初二",
+  c3: "初三",
+  g1: "高一",
+  g2: "高二",
+  g3: "高三",
+  other: "其他",
+};
 
 const today = new Date();
 const startDate = ref(fmtDate(today));
@@ -226,6 +235,50 @@ function onEndTime(e: { detail: { value: string } }): void {
   endTime.value = e.detail.value;
 }
 
+async function approveBooking(): Promise<void> {
+  const slot = selectedSlot.value;
+  if (!slot?.booking_id) return;
+  saving.value = true;
+  try {
+    await request(`/api/v1/bookings/${slot.booking_id}/approve`, "POST", {});
+    uni.showToast({ title: "已通过预约", icon: "success" });
+    selectedSlot.value = null;
+    await load();
+  } catch (e) {
+    uni.showToast({ title: e instanceof ApiError ? e.message : "操作失败", icon: "none" });
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function rejectBooking(): Promise<void> {
+  const slot = selectedSlot.value;
+  if (!slot?.booking_id) return;
+  const res = await uni.showModal({
+    title: "驳回预约",
+    editable: true,
+    placeholderText: "填写驳回理由（家长可见）",
+    confirmText: "驳回",
+  });
+  if (!res.confirm) return;
+  const reason = (res.content ?? "").trim();
+  if (!reason) {
+    uni.showToast({ title: "请填写理由", icon: "none" });
+    return;
+  }
+  saving.value = true;
+  try {
+    await request(`/api/v1/bookings/${slot.booking_id}/reject`, "POST", { reason });
+    uni.showToast({ title: "已驳回", icon: "success" });
+    selectedSlot.value = null;
+    await load();
+  } catch (e) {
+    uni.showToast({ title: e instanceof ApiError ? e.message : "操作失败", icon: "none" });
+  } finally {
+    saving.value = false;
+  }
+}
+
 onShow(load);
 </script>
 
@@ -333,11 +386,15 @@ onShow(load);
         <view class="detail-row"><text class="label">状态</text><text>{{ statusLabel[selectedSlot.status] ?? selectedSlot.status }}</text></view>
         <view class="detail-row"><text class="label">预约</text><text>{{ slotStateText(selectedSlot) }}</text></view>
         <view v-if="selectedSlot.student_name" class="detail-row"><text class="label">学员</text><text>{{ selectedSlot.student_name }}</text></view>
-        <view v-if="selectedSlot.grade" class="detail-row"><text class="label">年级</text><text>{{ selectedSlot.grade }}</text></view>
+        <view v-if="selectedSlot.grade" class="detail-row"><text class="label">年级</text><text>{{ gradeLabels[selectedSlot.grade] || selectedSlot.grade }}</text></view>
         <view v-if="selectedSlot.guardian_name" class="detail-row"><text class="label">家长</text><text>{{ selectedSlot.guardian_name }}</text></view>
         <view v-if="selectedSlot.attendance" class="detail-row"><text class="label">出勤</text><text>{{ attendanceLabels[selectedSlot.attendance] || selectedSlot.attendance }}</text></view>
         <view v-if="selectedSlot.consumed_at" class="detail-row"><text class="label">消课</text><text>{{ fmt(selectedSlot.consumed_at) }}</text></view>
         <view v-if="selectedSlot.note" class="detail-row"><text class="label">备注</text><text>{{ selectedSlot.note }}</text></view>
+        <view v-if="selectedSlot.booking_status === 'pending'" class="detail-actions">
+          <button class="btn" :loading="saving" @tap="approveBooking">通过预约</button>
+          <button class="btn ghost danger" :loading="saving" @tap="rejectBooking">驳回</button>
+        </view>
         <button
           v-if="selectedSlot.status === 'open'"
           class="btn ghost"
@@ -401,6 +458,9 @@ onShow(load);
 .sheet-title { font-family: $hm-serif; font-size: 30rpx; font-weight: 700; color: $hm-ink; }
 .detail-row { display: flex; gap: 20rpx; padding: 12rpx 0; font-size: 26rpx; border-bottom: 1rpx solid $hm-rule; }
 .detail-row .label { width: 96rpx; color: $hm-muted; }
+.detail-actions { display: flex; gap: 16rpx; margin-top: 22rpx; }
+.detail-actions .btn { flex: 1; margin-top: 0; }
+.btn.ghost.danger { background: transparent; color: $hm-danger; border-color: $hm-danger; }
 .hint { color: $hm-muted; text-align: center; padding: 40rpx 0; font-size: 25rpx; }
 .hint.error { color: $hm-danger; }
 </style>

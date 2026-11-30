@@ -550,6 +550,9 @@ func (s *Server) GuardianLogin(ctx khttp.Context) error {
 		if err == nil && guardian.Status == "rejected" {
 			return fail(ctx, http.StatusForbidden, "BIND_REJECTED", "绑定申请已被驳回，请联系老师")
 		}
+		if err == nil && guardian.Status == "disabled" {
+			return fail(ctx, http.StatusForbidden, "GUARDIAN_DISABLED", "账号已停用：当前没有在读学员，请联系老师生成新的绑定码后重新绑定")
+		}
 		if err == nil && guardian.Status != "active" {
 			return fail(ctx, http.StatusForbidden, "GUARDIAN_DISABLED", "账号不可用")
 		}

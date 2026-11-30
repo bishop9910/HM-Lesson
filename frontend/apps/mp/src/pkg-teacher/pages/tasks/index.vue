@@ -448,14 +448,19 @@ onShow(load);
         </view>
         <input v-model="title" class="field" placeholder="任务标题" maxlength="128" />
         <textarea v-model="description" class="field area" placeholder="任务说明（选填）" maxlength="2000" />
-        <view class="upload-row">
-          <text class="upload-hint">作业要求图片（最多 9 张）</text>
-          <text class="upload-btn" @tap="chooseTaskImages">{{ uploadingTask ? "上传中…" : "拍照/相册" }}</text>
-        </view>
-        <view v-if="taskFiles.length" class="task-images">
-          <view v-for="(f, i) in taskFiles" :key="f" class="thumb-wrap">
-            <image :src="f" mode="aspectFill" class="thumb" @tap="previewTask(taskFiles, f)" />
-            <text class="thumb-remove" @tap="removeTaskImage(i)">×</text>
+        <view class="upload-box" @tap="chooseTaskImages">
+          <view class="upload-head">
+            <text class="upload-plus">＋</text>
+            <view class="upload-copy">
+              <text class="upload-title">{{ uploadingTask ? "上传中…" : "添加作业要求图片" }}</text>
+              <text class="upload-sub">拍照或相册，最多 9 张</text>
+            </view>
+          </view>
+          <view v-if="taskFiles.length" class="task-images">
+            <view v-for="(f, i) in taskFiles" :key="f" class="thumb-wrap">
+              <image :src="f" mode="aspectFill" class="thumb" @tap.stop="previewTask(taskFiles, f)" />
+              <text class="thumb-remove" @tap.stop="removeTaskImage(i)">×</text>
+            </view>
           </view>
         </view>
         <view class="field-row">
@@ -576,4 +581,14 @@ onShow(load);
 .actions button { flex: 1; }
 .actions .primary { background: $hm-primary-strong; color: #f7f3e8; }
 .actions .ghost { background: transparent; color: $hm-primary-strong; border: 1rpx solid $hm-rule; }
+.upload-box { margin-bottom: 18rpx; padding: 20rpx; border: 2rpx dashed rgba(15, 118, 110, 0.45); border-radius: 12rpx; background: rgba(15, 118, 110, 0.04); }
+.upload-head { display: flex; align-items: center; gap: 16rpx; }
+.upload-plus { width: 56rpx; height: 56rpx; line-height: 52rpx; text-align: center; border-radius: 50%; background: $hm-primary; color: #fff; font-size: 40rpx; flex-shrink: 0; }
+.upload-copy { display: flex; flex-direction: column; }
+.upload-title { font-size: 27rpx; font-weight: 600; color: $hm-primary-strong; }
+.upload-sub { font-size: 22rpx; color: $hm-muted; margin-top: 4rpx; }
+.task-images { display: flex; flex-wrap: wrap; gap: 12rpx; margin-top: 18rpx; }
+.thumb-wrap { position: relative; }
+.thumb { width: 150rpx; height: 150rpx; border-radius: 10rpx; }
+.thumb-remove { position: absolute; top: -10rpx; right: -10rpx; width: 36rpx; height: 36rpx; line-height: 32rpx; text-align: center; border-radius: 50%; background: #b91c1c; color: #fff; font-size: 26rpx; }
 </style>

@@ -493,10 +493,17 @@ WHERE a.id=?`, assignmentID).Scan(&info).Error; err != nil {
 		payload := map[string]string{"title": info.TaskTitle, "student": info.StudentName}
 		if status == biz.AssignmentReturned {
 			payload["reason"] = returnReason
-		} else if score != nil {
-			payload["score"] = fmt.Sprintf("%.0f", *score)
-			payload["comment"] = comment
+			return enqueueDeliveries(tx, info.StudentID, kind,
+				"/pages/portal/tasks/detail?id="+assignmentID, payload)
 		}
+		// 批改完成模板要求 number2（分数）必填；老师只写评语不打分时没有可渲染的分数，
+		// 发送会被微信拒绝（47003 data.number2.value is empty）并白白消耗一次订阅额度。
+		// 这种情况只保留站内通知，不创建订阅投递。
+		if score == nil {
+			return nil
+		}
+		payload["score"] = fmt.Sprintf("%.0f", *score)
+		payload["comment"] = comment
 		return enqueueDeliveries(tx, info.StudentID, kind,
 			"/pages/portal/tasks/detail?id="+assignmentID, payload)
 	})

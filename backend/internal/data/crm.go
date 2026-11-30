@@ -309,7 +309,8 @@ func (r *crmRepo) DeleteStudent(ctx context.Context, studentID string) error {
 	})
 }
 
-// syncGuardianStatus 在学员状态变化后同步家长账号：没有在读学员的家长置为 disabled。
+// syncGuardianStatus 在学员状态变化后同步家长账号：
+// 学员恢复在读 → 绑定家长恢复 active；没有在读学员的家长置为 disabled。
 func (r *crmRepo) syncGuardianStatus(ctx context.Context, studentID string) error {
 	var active int64
 	if err := r.db.WithContext(ctx).Raw(
@@ -318,7 +319,15 @@ func (r *crmRepo) syncGuardianStatus(ctx context.Context, studentID string) erro
 		return err
 	}
 	if active > 0 {
-		return nil
+		// 结课归档/流失后重新调回在读：把因“无在读学员”被停用的家长恢复，避免账号成为死号。
+		return r.db.WithContext(ctx).Exec(
+			`UPDATE guardians g SET g.status='active', g.updated_at=NOW(3)
+			  WHERE g.status='disabled'
+			    AND EXISTS (
+			      SELECT 1 FROM student_guardians sg2 JOIN students s2 ON s2.id = sg2.student_id
+			       WHERE sg2.guardian_id = g.id AND sg2.student_id = ?
+			         AND s2.archived_at IS NULL AND s2.status='active'
+			    )`, studentID).Error
 	}
 	return r.db.WithContext(ctx).Exec(
 		`UPDATE guardians g SET g.status='disabled', g.updated_at=NOW(3)
@@ -523,9 +532,8 @@ func (r *crmRepo) RedeemBindingCode(ctx context.Context, phone, code string) (*b
 			Status string
 		}
 		_ = tx.Raw(`SELECT id,status FROM guardians WHERE phone = ? ORDER BY FIELD(status,'active','pending','rejected','disabled'), created_at LIMIT 1`, phone).Scan(&existing).Error
-		if existing.ID != "" && existing.Status == "disabled" {
-			return biz.ErrGuardianDisabled
-		}
+		// 停用（disabled）只表示“当前没有在读学员”，不是封号：老师重新生成绑定码后，
+		// 家长应能凭绑定码重新绑定并恢复为 active。否则家长既不能登录、也不能重新绑定，账号成死号。
 		gid := existing.ID
 		if gid == "" {
 			gid = biz.NewID()
@@ -864,7 +872,7 @@ func (r *crmRepo) PortalStudent(ctx context.Context, guardianID, studentID strin
 		ExpiresAt sql.NullTime
 	}
 	if err := r.db.WithContext(ctx).Raw(
-		`SELECT balance_hours AS balance, expires_at FROM lesson_accounts WHERE student_id = ?`, studentID,
+		`SELECT balance_hours AS balance, valid_until AS expires_at FROM lesson_accounts WHERE student_id = ?`, studentID,
 	).Scan(&account).Error; err == nil {
 		if account.Balance.Valid {
 			out.BalanceHours = account.Balance.Float64
@@ -883,7 +891,7 @@ func (r *crmRepo) PortalStudent(ctx context.Context, guardianID, studentID strin
 		CreatedAt    time.Time
 	}
 	if err := r.db.WithContext(ctx).Raw(
-		`SELECT id, kind, delta_hours, balance_after, note, created_at
+		`SELECT id, type AS kind, delta_hours, balance_after, reason AS note, created_at
 		 FROM lesson_ledger WHERE student_id = ? ORDER BY created_at DESC LIMIT 20`, studentID,
 	).Scan(&lessons).Error; err != nil {
 		return nil, err

@@ -305,7 +305,7 @@ onShow(() => {
 
     <template v-else>
       <view class="head-row">
-        <text class="sub">学员级服务期，剩余天数按到期日计算</text>
+        <text class="sub">手工登记服务期；剩余天数按到期日计算</text>
         <button class="btn small" @tap="openCreate">登记服务期</button>
       </view>
       <view v-if="serviceLoading" class="hint">加载中…</view>
@@ -326,25 +326,27 @@ onShow(() => {
       </view>
     </template>
 
-    <view v-if="showCreate" class="sheet" @tap.self="showCreate = false">
-      <view class="sheet-head">
-        <text class="sheet-title">登记录播服务期</text>
-        <text class="link" @tap="showCreate = false">关闭</text>
-      </view>
-      <picker :range="students" range-key="name" @change="form.student_id = students[Number($event.detail.value)]?.id || ''">
-        <view class="picker">{{ form.student_id ? studentName(form.student_id) : "选择学员" }}</view>
-      </picker>
-      <input v-model="form.name" class="input" placeholder="服务名称，如：秋季录播课" />
-      <view class="date-row">
-        <picker mode="date" :value="form.start" @change="form.start = $event.detail.value">
-          <view class="picker">{{ form.start || "开始日期" }}</view>
+    <view v-if="showCreate" class="mask" @tap.self="showCreate = false">
+      <view class="sheet" @tap.stop>
+        <view class="sheet-head">
+          <text class="sheet-title">登记录播服务期</text>
+          <text class="link" @tap="showCreate = false">关闭</text>
+        </view>
+        <picker :range="students" range-key="name" @change="form.student_id = students[Number($event.detail.value)]?.id || ''">
+          <view class="picker">{{ form.student_id ? studentName(form.student_id) : "选择学员" }}</view>
         </picker>
-        <picker mode="date" :value="form.end" @change="form.end = $event.detail.value">
-          <view class="picker">{{ form.end || "结束日期" }}</view>
-        </picker>
+        <input v-model="form.name" class="input" placeholder="服务名称，如：秋季录播课" />
+        <view class="date-row">
+          <picker mode="date" :value="form.start" @change="form.start = $event.detail.value">
+            <view class="picker">{{ form.start || "开始日期" }}</view>
+          </picker>
+          <picker mode="date" :value="form.end" @change="form.end = $event.detail.value">
+            <view class="picker">{{ form.end || "结束日期" }}</view>
+          </picker>
+        </view>
+        <input v-model="form.note" class="input" placeholder="备注（可选）" />
+        <button class="btn" :loading="saving" @tap="createService">保存</button>
       </view>
-      <input v-model="form.note" class="input" placeholder="备注（可选）" />
-      <button class="btn" :loading="saving" @tap="createService">保存</button>
     </view>
   </view>
 </template>
@@ -374,7 +376,9 @@ onShow(() => {
 .balance { font-size: 26rpx; color: $hm-primary; }
 .balance.low { color: $hm-danger; }
 .meta { display: block; color: $hm-muted; font-size: 23rpx; margin-top: 6rpx; }
-.sheet { position: fixed; left: 0; right: 0; bottom: 0; background: $hm-surface; border-top: 1rpx solid $hm-rule; border-radius: $hm-radius $hm-radius 0 0; padding: 26rpx 26rpx 40rpx; max-height: 86vh; overflow-y: auto; }
+.sheet { position: fixed; left: 0; right: 0; bottom: 0; background: $hm-surface; border-top: 1rpx solid $hm-rule; border-radius: $hm-radius $hm-radius 0 0; padding: 26rpx 26rpx 40rpx; max-height: 86vh; overflow-y: auto; z-index: 31; }
+.mask { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); z-index: 30; }
+.mask .sheet { border-top: none; }
 .sheet-head { display: flex; justify-content: space-between; align-items: center; }
 .sheet-title { font-size: 28rpx; font-weight: 600; }
 .link { color: $hm-primary; font-size: 25rpx; }

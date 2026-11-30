@@ -265,6 +265,12 @@ func (uc *SubscriptionUsecase) deliver(ctx context.Context, d Delivery) {
 		uc.finish(ctx, d, DeliverySkipped, "模板字段无可用内容")
 		return
 	}
+	// number/amount 是微信的必填数值字段；缺了会被 47003 拒绝且重试无意义。
+	// 例如老师只写评语不打分时，task_reviewed 的 number2（分数）为空。
+	if kw := missingNumberField(tpl.Fields, data); kw != "" {
+		uc.finish(ctx, d, DeliverySkipped, "模板字段缺失: "+kw)
+		return
+	}
 	retryable, err := uc.sender.SendSubscribe(ctx, SubscribeMessage{
 		OpenID:           d.OpenID,
 		TemplateID:       tpl.ID,
@@ -325,6 +331,19 @@ func renderTemplateData(fields map[string]string, payload map[string]string) map
 		out[keyword] = truncateRunes(value, fieldLimit(keyword))
 	}
 	return out
+}
+
+// missingNumberField 返回第一个缺失的 number/amount 关键词；这些字段微信要求必填。
+func missingNumberField(fields, data map[string]string) string {
+	for keyword := range fields {
+		if !strings.HasPrefix(keyword, "number") && !strings.HasPrefix(keyword, "amount") {
+			continue
+		}
+		if strings.TrimSpace(data[keyword]) == "" {
+			return keyword
+		}
+	}
+	return ""
 }
 
 // fieldLimit 按微信模板关键词的类型前缀限制长度，避免因超长被拒（47003）。

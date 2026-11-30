@@ -242,6 +242,27 @@ func TestDeliverSkipsMissingOpenID(t *testing.T) {
 	}
 }
 
+func TestDeliverSkipsMissingNumberField(t *testing.T) {
+	repo := newFakeSubRepo()
+	repo.delivers = []Delivery{{
+		ID:          "d1",
+		OpenID:      "openid-1",
+		TemplateKey: TemplateTaskReviewed,
+		Payload:     map[string]string{"title": "物理作业"}, // 老师只写评语、没打分
+	}}
+	sender := &fakeSender{}
+	uc := NewSubscriptionUsecase(repo, sender, testTemplates(), "", nil)
+	if _, err := uc.DeliverOnce(context.Background()); err != nil {
+		t.Fatalf("DeliverOnce: %v", err)
+	}
+	if len(sender.calls) != 0 {
+		t.Fatalf("缺 number2 不应调用发送: %+v", sender.calls)
+	}
+	if len(repo.doneIDs) != 1 || repo.doneStatus[0] != DeliverySkipped {
+		t.Fatalf("done = %v/%v", repo.doneIDs, repo.doneStatus)
+	}
+}
+
 func TestBackoffCaps(t *testing.T) {
 	if got := backoff(0); got != time.Minute {
 		t.Fatalf("backoff(0) = %v", got)

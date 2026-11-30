@@ -318,7 +318,7 @@ function goNotices(): void {
         <button class="ghost" @click="goTasks">我的任务</button>
         <button class="ghost" @click="goBooking">预约上课</button>
       </view>
-      <view class="quick">
+      <view class="quick quick-grid">
         <button class="ghost" @click="goMaterials">学习资料</button>
         <button class="ghost" @click="goRecording">录播提交</button>
         <button class="ghost" @click="goNotices">消息中心</button>
@@ -372,6 +372,15 @@ function goNotices(): void {
 
 .quick button {
   flex: 1;
+}
+
+.quick-grid {
+  flex-wrap: wrap;
+}
+
+.quick-grid button {
+  flex: 0 0 calc(50% - 8rpx);
+  min-width: 0;
 }
 
 .account {

@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { onLoad } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
 import { uploadImage } from "@/utils/cloud";
+import { diffLines, type DiffRow } from "@/utils/text-diff";
 
 interface Submission {
   id: string;
@@ -76,6 +77,15 @@ const returnReason = ref("");
 const reviewImages = ref<string[]>([]);
 const uploading = ref(false);
 const saving = ref(false);
+const diffTarget = ref<Assignment | null>(null);
+
+const diffVersions = computed<Submission[]>(() => {
+  const history = diffTarget.value?.history ?? [];
+  return history.length >= 2 ? [history[history.length - 2], history[history.length - 1]] : [];
+});
+const diffRows = computed<DiffRow[]>(() =>
+  diffVersions.value.length === 2 ? diffLines(diffVersions.value[0].text || "", diffVersions.value[1].text || "") : [],
+);
 
 function fmt(iso?: string): string {
   if (!iso) return "—";
@@ -272,6 +282,7 @@ onLoad((options) => {
           </view>
           <text class="version">第 {{ a.submission.version }} 次提交</text>
         </view>
+        <text v-if="(a.history?.length ?? 0) >= 2" class="diff-link" @tap="diffTarget = a">对比最近两次提交</text>
         <view v-if="a.comment || a.return_reason" class="reviewed">
           <text v-if="a.comment">评语：{{ a.comment }}</text>
           <text v-if="a.return_reason" class="danger-text">打回理由：{{ a.return_reason }}</text>
@@ -310,6 +321,40 @@ onLoad((options) => {
           <button class="ghost" :disabled="saving" @tap="active = null">取消</button>
           <button class="primary" :disabled="saving" @tap="submitReview">提交批阅</button>
         </view>
+      </view>
+    </view>
+    <view v-if="diffTarget" class="mask" @tap.self="diffTarget = null">
+      <view class="sheet" @click.stop>
+        <view class="sheet-head">
+          <text class="sheet-title">提交对比 · {{ diffTarget.student_name }}</text>
+          <text class="close" @tap="diffTarget = null">关闭</text>
+        </view>
+        <template v-if="diffVersions.length === 2">
+          <view class="diff-legend">
+            <text class="diff-legend-item del">− 第 {{ diffVersions[0].version }} 次</text>
+            <text class="diff-legend-item add">＋ 第 {{ diffVersions[1].version }} 次</text>
+          </view>
+          <view v-for="(row, i) in diffRows" :key="`${i}-${row.type}`" class="diff-row" :class="row.type">
+            <text class="diff-sign">{{ row.type === "add" ? "+" : row.type === "del" ? "−" : " " }}</text>
+            <text class="diff-text">{{ row.text || " " }}</text>
+          </view>
+          <text v-if="diffRows.every((row) => row.type === 'same')" class="diff-empty">文字内容没有变化，可能是图片或附件有更新。</text>
+          <view class="diff-images">
+            <view class="diff-image-col">
+              <text class="diff-image-label">第 {{ diffVersions[0].version }} 次图片（{{ diffVersions[0].file_ids.length }}）</text>
+              <view class="images">
+                <image v-for="f in diffVersions[0].file_ids" :key="f" :src="f" mode="aspectFill" class="thumb" @tap="preview(diffVersions[0].file_ids, f)" />
+              </view>
+            </view>
+            <view class="diff-image-col">
+              <text class="diff-image-label">第 {{ diffVersions[1].version }} 次图片（{{ diffVersions[1].file_ids.length }}）</text>
+              <view class="images">
+                <image v-for="f in diffVersions[1].file_ids" :key="f" :src="f" mode="aspectFill" class="thumb" @tap="preview(diffVersions[1].file_ids, f)" />
+              </view>
+            </view>
+          </view>
+        </template>
+        <text v-else class="hint">这两次提交没有可对比的记录</text>
       </view>
     </view>
   </view>
@@ -370,4 +415,20 @@ onLoad((options) => {
 .actions button { flex: 1; }
 .actions .primary { background: $hm-primary-strong; color: #f7f3e8; }
 .actions .ghost { background: transparent; color: $hm-primary-strong; border: 1rpx solid $hm-rule; }
+.diff-link { display: inline-block; margin-top: 12rpx; font-size: 23rpx; color: $hm-primary-strong; }
+.diff-legend { display: flex; gap: 18rpx; margin-bottom: 12rpx; font-size: 21rpx; }
+.diff-legend-item.del { color: #991b1b; }
+.diff-legend-item.add { color: #115e59; }
+.diff-row { display: flex; gap: 8rpx; padding: 3rpx 6rpx; border-radius: 4rpx; }
+.diff-row.add { background: rgba(15, 118, 110, 0.09); }
+.diff-row.del { background: rgba(220, 38, 38, 0.08); }
+.diff-sign { width: 22rpx; flex-shrink: 0; text-align: center; font-size: 22rpx; color: $hm-muted; }
+.diff-row.add .diff-sign { color: #115e59; }
+.diff-row.del .diff-sign { color: #991b1b; }
+.diff-text { flex: 1; font-size: 23rpx; line-height: 1.6; color: #334155; white-space: pre-wrap; word-break: break-all; }
+.diff-empty { display: block; margin-top: 10rpx; font-size: 21rpx; color: $hm-muted; }
+.diff-images { display: flex; gap: 16rpx; margin-top: 16rpx; }
+.diff-image-col { flex: 1; min-width: 0; }
+.diff-image-label { display: block; margin-bottom: 8rpx; font-size: 20rpx; color: $hm-muted; }
+.diff-image-col .thumb { width: 120rpx; height: 120rpx; }
 </style>

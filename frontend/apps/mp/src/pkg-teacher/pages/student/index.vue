@@ -545,7 +545,7 @@ async function deleteStudent(): Promise<void> {
           <template v-else>
             <view class="stat-row">
               <view class="stat"><text class="stat-num">{{ homework.total }}</text><text class="stat-label">应交</text></view>
-              <view class="stat"><text class="stat-num">{{ homework.submitted }}</text><text class="stat-label">已交</text></view>
+              <view class="stat"><text class="stat-num">{{ homework.submitted }}</text><text class="stat-label">待批</text></view>
               <view class="stat"><text class="stat-num">{{ homework.reviewed }}</text><text class="stat-label">已批</text></view>
               <view class="stat"><text class="stat-num" :class="{ warn: homework.overdue > 0 }">{{ homework.overdue }}</text><text class="stat-label">逾期</text></view>
             </view>

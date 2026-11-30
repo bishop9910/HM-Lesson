@@ -77,9 +77,8 @@ const actions = computed<ActionItem[]>(() => {
       title: "可预约时段",
       desc: "开放时间、按周批量",
       icon: "时",
-      badge: summary.value?.bookings_pending,
     },
-    { key: "bookings", title: "预约审核", desc: "通过、驳回、消课", icon: "约" },
+    { key: "bookings", title: "预约审核", desc: "通过、驳回、消课", icon: "约", badge: summary.value?.bookings_pending },
     {
       key: "lessons",
       title: "课时台账",

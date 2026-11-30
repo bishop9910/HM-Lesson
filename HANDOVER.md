@@ -87,6 +87,38 @@
 - 测试账号与明文密码已从文档、TODO、探针脚本中移除；探针改为从环境变量读取，缺失即退出。
 - 提醒：`HM_BOOTSTRAP_PASSWORD`/`HM_SYSTEM_PASSWORD` 仍应在上线前删除并改密。
 
+### 0.7 2026-11-30 甲方第二轮反馈（已修复，待发布）
+
+- 家长账号联动：`data/crm.go syncGuardianStatus` 改为双向——学员恢复 `active` 时把因“无在读学员”停用的绑定家长恢复 `active`；删除学员路径不动，仍只停用。
+- 家长端学员详情 1054：`PortalStudent` 聚合 SQL 用了旧列名，已改 `balance_hours AS balance, valid_until AS expires_at`、`type AS kind, reason AS note`；同文件其余课时/流水 SQL 已核对。
+- 47003：`task_reviewed` 未打分时 `number2` 缺失；`data/task.go` 改为无分数不建订阅投递（站内信仍发），`biz/subscribe.go` 对 `number/amount` 缺字段统一 `skipped`。
+- 预约审核：工作台红点从「可预约时段」移到「预约审核」；`pkg-teacher/pages/slots/index.vue` 时段详情直接调 `POST /bookings/{id}/approve|reject`。
+- 登记服务期表单“填一项就退出”：`.sheet` 上 `@tap.self` 会把点空白当关闭；改为 mask 包裹 + `.sheet @tap.stop`（与班级/任务 sheet 一致）。
+- 教师任务详情：复用 `src/utils/text-diff.ts`，`history>=2` 时显示「对比最近两次提交」，文字 diff + 两次图片并排。
+- 任务图片入口：原 `.upload-row` 无样式、只有小字可点；改为整块虚线 `upload-box`（＋ 图标 + 标题 + 说明），缩略图在框内。
+- 录播服务期是**手工登记**（课时台账 → 录播服务 → 登记服务期），不是导入学员自动计时；剩余天数按 `end_at` 计算。
+- 前端新发现（未修，已记 TODO `P0.7` 前端专项）：
+  - `pages/portal/index.vue` 四个快捷入口并排，文字截成「学习资 / 录播提 / 消息中 / 作业档」，需改 2×2 或换行；
+  - `pkg-teacher/pages/slots/index.vue` 时段详情「年级」直接显示 `g3`，应映射「高三」；
+  - 学习档案「应交 4 / 已交 0 / 已批 4」需核对「已交」是否只算待批，必要时改文案；
+  - 工作台角标、时段页角标、预约审核列表数字需同源，避免「角标 1、列表空」。
+
+**待实现（2026-11-30 记录，未开工）：家长绑定多个学员**
+
+- 甲方明确一个家长可绑定多个学员（双胞胎/二胎），不能按“一家长一学员”设计。
+- 确定流程：老师发邀请码 → 家长凭码绑定（老师已知情，**不走待审批**）→ 家长确认/挑选学员 → 老师事后在「学员详情 → 家长账号」查看并审核（可解除/停用）。无邀请码的手机号自助申请仍走待审批。
+- 现状：`bind-request` 已 `active` 时只返回状态；家长端 `pages/bind/index.vue` 只有首次申请；老师端学员详情只有绑定码、没有已绑定家长列表；邀请码当前按学员生成，家长没有“挑选”步骤。
+- 选定方案 A：邀请码**按学员生成**；家长输码后展示该学员卡片确认绑定；双胞胎各发一个码；不做“通用码 + 全库挑选”。
+- 计划（4 次工作 / 4 次提交）：0 收尾 P0.7 → 1 后端邀请码加绑 + 学员家长账号接口 → 2 家长端加绑/多孩子切换 → 3 教师端家长账号审核 + 文档版本。前端两批开工前先加载 `frontend-design`、`ui-ux-pro-max` skill。
+- 本轮只记录，不改代码；细节见 TODO `P0.7-b`。
+
+**待实现（2026-11-30 记录，未开工）：通知与录播练习**
+
+- 录播练习目前**不能由老师布置**：`tasks.course_type` 只有 `class/one_on_one`，`recording_submissions` 只能家长自主提交；需扩 `course_type=recording`，按 `course_tags` 含 recording 的学员发布，复用 `task_assignments/submissions` 与批阅。
+- 通知：`notifications.guardian_id NOT NULL`，教师维度未建；录播反馈、资料下发、老师通知均无微信投递；家长/教师端无红点。
+- 新增微信模板建议：`recording_reviewed`（学员/练习/反馈，不用 number 分数）、`material_published`（资料名/时间）、`notice_published`（标题/时间/内容）；录播练习发布复用现有 `task_published`。
+- 计划扩为 6 次工作 / 6 次提交，新增工作 4（录播练习）与工作 5（通知与红点）；细节与模板申请表见 TODO `P0.7-c`。
+
 ---
 
 ## 1. 三十秒了解项目
