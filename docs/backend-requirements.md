@@ -5,7 +5,7 @@
 > 读者：后端开发、测试、后续接手的 AI Agent
 > 关联：[README](../README.md) · [data-model.md](data-model.md) · [frontend-requirements.md](frontend-requirements.md) · [deploy-wechat-cloudrun.md](deploy-wechat-cloudrun.md) · [open-questions.md](open-questions.md)
 
-> 📌 **2026-11-29 变更已确认并落地（Q29–Q38 全 A，v1.5.1 已部署）**：新增学员标签/年级枚举、录播服务期、任务课程类型与年级范围、资料 audience、录播自主提交/反馈、学情时间线。业务规则与接口清单以 [`m10-implementation.md`](m10-implementation.md) §3–§4 与 [`decisions.md`](decisions.md) ADR-033～036 为准；本文 §3–§7 的旧规则不变，新规则以 §3.10 为准。
+> 📌 **2026-11-29 变更已确认并落地（Q29–Q38 全 A，当前 v1.6.6 待发布）**：新增学员标签/年级枚举、录播服务期、任务课程类型与年级范围、资料 audience、录播自主提交/反馈、学情时间线。业务规则与接口清单以 [`m10-implementation.md`](m10-implementation.md) §3–§4 与 [`decisions.md`](decisions.md) ADR-033～036 为准；本文 §3–§7 的旧规则不变，新规则以 §3.10 为准。
 
 ---
 

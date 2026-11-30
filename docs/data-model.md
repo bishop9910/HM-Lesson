@@ -5,7 +5,7 @@
 > 迁移方式：按版本执行 `backend/migrations/*.sql`（成对 up/down），启动时 `data.Migrate` 加锁执行（ADR-003）
 > 原则：**约束优先于代码**——能在数据库层表达的（唯一、外键、检查、唯一索引）就不要只写在 Service 里。
 
-> 📌 **2026-11-29 变更已确认并落地（Q29–Q38 全 A，v1.5.1 已部署）**：新增 `student_tags`、`recording_services`、`material_audiences`（`000013`）、`tasks.course_type` + `task_grades`（`000014`）、`recording_submissions` + `student_observations`（`000015`），并把 `students.grade` 收敛为 `c1/c2/c3/g1/g2/g3/other`。新增表的完整列定义见本文 §3.9 / §3.10；`000013`–`000017` 已在线上库执行。
+> 📌 **2026-11-29 变更已确认并落地（Q29–Q38 全 A，当前 v1.6.6 待发布）**：新增 `student_tags`、`recording_services`、`material_audiences`（`000013`）、`tasks.course_type` + `task_grades`（`000014`）、`recording_submissions` + `student_observations`（`000015`），并把 `students.grade` 收敛为 `c1/c2/c3/g1/g2/g3/other`。新增表的完整列定义见本文 §3.9 / §3.10；`000013`–`000017` 已在线上库执行。
 
 > ⚠️ **方言说明（2026-11-22 已确认 MySQL 5.7.18）**
 > 目标库为 **MySQL 5.7.18**（本地容器 / 生产云托管）。本文档 §2–§12 的字段表沿用 PostgreSQL 类型描述**逻辑模型**（表、字段、语义、状态机不变）；**实际建表语句以 [`backend/migrations/000001_init.up.sql`](../backend/migrations/000001_init.up.sql)、[`000002_teaching.up.sql`](../backend/migrations/000002_teaching.up.sql) 为准**，已按 MySQL 方言编写，down 脚本随版本成对提供。两种方言的映射见 §1.1；新增脚本一律用 MySQL 语法，不要再照抄 PG 类型。

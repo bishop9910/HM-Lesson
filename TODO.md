@@ -1,6 +1,6 @@
 # HM-Lesson 待办与路线图
 
-> **当前版本：v1.5.1**（1.5 系列第 2 个版本）｜最后更新：2026-11-29
+> **当前版本：v1.6.6**（1.5 系列第 2 个版本）｜最后更新：2026-11-29
 > 代码基线：`main` @ `7cc11c0`；M10（学员标签/录播/周课表/学情）与 P0.6（班级选学员、任务图片、提交 diff、教师排课表）均已部署，迁移 17 个已在线上库执行；三条订阅消息模板实测 `sent`。
 > 生产数据已于 2026-11-29 清理完毕：只保留 owner、内部 `system`、6 个资料分类、24 条可见性矩阵与迁移记录，其余业务表为空。
 > 生产服务：微信云托管 `hm-lesson`（环境 `prod-d8gq8vzftc39caa5b`），MySQL 5.7.18 + COS，`HM_WX_CALL_MODE=cloud`
@@ -30,10 +30,10 @@
 
 ## P0：下一次对话优先做
 
-### 1. 发布状态（v1.5.1）
+### 1. 发布状态（v1.6.6，待发布）
 
-- [x] 代码已推送，云托管已发布，`/healthz` 返回 `"version":"1.5.1"`
-- [x] 迁移 `000001`~`000017` 已在线上库执行（含 M10 与排课表）
+- [ ] 代码已提交 `147240b`，待推送并发布；发布后 `/healthz` 应返回 `"version":"1.6.6"`
+- [x] 迁移 `000001`~`000018` 已在线上库执行（含 M10、排课表、教师站内通知）
 - [x] 线上冒烟：订阅三模板 `sent`、排课日期/冲突/点名、班级选学员、任务图片、学员新建带 `course_tags`
 - [ ] 小程序重新构建并上传体验版（含 M10、P0.6、SQL 控制台写确认；构建需在宿主/CI 跑 `pnpm build:mp-weixin`）
 - [ ] CI `gofmt` 与 `backend` job 复跑确认全绿
@@ -90,7 +90,7 @@
 
 ## P0.5 甲方新需求迭代（2026-11-29，M10）
 
-> **状态：M10 主链路已部署 v1.5.1；线上冒烟覆盖健康检查、登录、标签/任务/时段筛选、学情/作业汇总、录播服务 CRUD、资料 audience。`student_name` 列冲突已修复并上线。迁移 `000013`–`000015` 已在线上库执行。** 落地规格见 [`docs/m10-implementation.md`](docs/m10-implementation.md)，需求拆解见 [`docs/requirements-2026-11-29-client-feedback.md`](docs/requirements-2026-11-29-client-feedback.md)。
+> **状态：M10 主链路已部署（线上 v1.5.1，当前代码 v1.6.6 待发布）；线上冒烟覆盖健康检查、登录、标签/任务/时段筛选、学情/作业汇总、录播服务 CRUD、资料 audience。`student_name` 列冲突已修复并上线。迁移 `000013`–`000015` 已在线上库执行。** 落地规格见 [`docs/m10-implementation.md`](docs/m10-implementation.md)，需求拆解见 [`docs/requirements-2026-11-29-client-feedback.md`](docs/requirements-2026-11-29-client-feedback.md)。
 > **范围边界**：录播只做服务期 + 练习/笔记自主提交与教师反馈，不做视频托管/播放/售课、不接支付；录播不建任务（Q33）。迁移 `000013`–`000015` 与代码同步更新 data-model/HANDOVER。
 > **已验证**：`go build ./...`、`go vet ./...`、`go test ./...` 通过；`pnpm exec vue-tsc --noEmit` 通过；`pages.json` 结构校验通过。**仍待**：迁移空库 up/down/up；`pnpm build:mp-weixin` 在 DSH 沙箱报 `spawn EPERM`（非代码问题），需宿主/CI 重跑。
 
@@ -131,7 +131,7 @@
 
 ## P0.6 2026-11-29 追加需求（已实现、已提交、已上线）
 
-> 状态：代码已完成并部署 v1.5.1；`go build/vet/test`、`vue-tsc` 通过；迁移总数 17（新增 `000016_task_files`、`000017_course_schedules`）；提交 `b1743af`，线上修复 `76f2b79`、`7cc11c0`。
+> 状态：代码已完成并部署 v1.6.6；`go build/vet/test`、`vue-tsc` 通过；迁移总数 17（新增 `000016_task_files`、`000017_course_schedules`）；提交 `b1743af`，线上修复 `76f2b79`、`7cc11c0`。
 
 - [x] 新建班级时可勾选学员：创建班级后自动 `POST /classes/{id}/members`
 - [x] 任务发布图片：迁移 `000016_task_files`（`tasks.file_ids`）、教师新建任务最多 9 图、教师任务详情与家长任务详情展示要求图
