@@ -644,6 +644,25 @@ UPDATE task_assignments SET status='submitted',submitted_at=NOW(3),reviewed_at=N
 WHERE id=?`, assignmentID).Error; err != nil {
 			return err
 		}
+		var info struct {
+			StaffID     string `gorm:"column:staff_id"`
+			TaskTitle   string `gorm:"column:task_title"`
+			StudentID   string `gorm:"column:student_id"`
+			StudentName string `gorm:"column:student_name"`
+		}
+		if err := tx.Raw(`
+SELECT t.created_by AS staff_id, t.title AS task_title, s.id AS student_id, s.name AS student_name
+FROM task_assignments a
+JOIN tasks t ON t.id=a.task_id
+JOIN students s ON s.id=a.student_id
+WHERE a.id=?`, assignmentID).Scan(&info).Error; err == nil && info.StaffID != "" {
+			if err := tx.Exec(`
+INSERT INTO staff_notifications (id,staff_id,student_id,kind,title,body,ref_type,ref_id,created_at)
+VALUES (?,?,?,'assignment_submitted','学员提交了作业',?,?,?,NOW(3))`,
+				biz.NewID(), info.StaffID, info.StudentID, info.StudentName+" 提交了《"+info.TaskTitle+"》", "assignment", assignmentID).Error; err != nil {
+				return err
+			}
+		}
 		sub = &biz.Submission{ID: id, Version: next, Text: text, FileIDs: fileIDs, SubmittedAt: now, IsLate: late}
 		return nil
 	})

@@ -14,26 +14,27 @@ import (
 )
 
 type Server struct {
-	uc        *biz.AuthUsecase
-	dashboard *biz.DashboardUsecase
-	bind      *biz.BindUsecase
-	crm       *biz.CRMUsecase
-	importUC  *biz.ImportUsecase
-	tasks     *biz.TaskUsecase
-	subs      *biz.SubscriptionUsecase
-	bookings  *biz.BookingUsecase
-	lessons   *biz.LessonUsecase
-	learning  *biz.LearningUsecase
-	schedules *biz.ScheduleUsecase
-	materials *biz.MaterialUsecase
-	ops       *biz.OpsUsecase
-	classes   *biz.ClassUsecase
-	notices   *biz.NoticeUsecase
-	tokens    *token.Issuer
+	uc           *biz.AuthUsecase
+	dashboard    *biz.DashboardUsecase
+	bind         *biz.BindUsecase
+	crm          *biz.CRMUsecase
+	importUC     *biz.ImportUsecase
+	tasks        *biz.TaskUsecase
+	subs         *biz.SubscriptionUsecase
+	bookings     *biz.BookingUsecase
+	lessons      *biz.LessonUsecase
+	learning     *biz.LearningUsecase
+	schedules    *biz.ScheduleUsecase
+	materials    *biz.MaterialUsecase
+	ops          *biz.OpsUsecase
+	classes      *biz.ClassUsecase
+	notices      *biz.NoticeUsecase
+	staffNotices *biz.StaffNotificationUsecase
+	tokens       *token.Issuer
 }
 
-func New(uc *biz.AuthUsecase, dashboard *biz.DashboardUsecase, bind *biz.BindUsecase, crm *biz.CRMUsecase, importUC *biz.ImportUsecase, tasks *biz.TaskUsecase, subs *biz.SubscriptionUsecase, bookings *biz.BookingUsecase, lessons *biz.LessonUsecase, learning *biz.LearningUsecase, schedules *biz.ScheduleUsecase, materials *biz.MaterialUsecase, ops *biz.OpsUsecase, classes *biz.ClassUsecase, notices *biz.NoticeUsecase, tokens *token.Issuer) *Server {
-	return &Server{uc: uc, dashboard: dashboard, bind: bind, crm: crm, importUC: importUC, tasks: tasks, subs: subs, bookings: bookings, lessons: lessons, learning: learning, schedules: schedules, materials: materials, ops: ops, classes: classes, notices: notices, tokens: tokens}
+func New(uc *biz.AuthUsecase, dashboard *biz.DashboardUsecase, bind *biz.BindUsecase, crm *biz.CRMUsecase, importUC *biz.ImportUsecase, tasks *biz.TaskUsecase, subs *biz.SubscriptionUsecase, bookings *biz.BookingUsecase, lessons *biz.LessonUsecase, learning *biz.LearningUsecase, schedules *biz.ScheduleUsecase, materials *biz.MaterialUsecase, ops *biz.OpsUsecase, classes *biz.ClassUsecase, notices *biz.NoticeUsecase, staffNotices *biz.StaffNotificationUsecase, tokens *token.Issuer) *Server {
+	return &Server{uc: uc, dashboard: dashboard, bind: bind, crm: crm, importUC: importUC, tasks: tasks, subs: subs, bookings: bookings, lessons: lessons, learning: learning, schedules: schedules, materials: materials, ops: ops, classes: classes, notices: notices, staffNotices: staffNotices, tokens: tokens}
 }
 
 type loginRequest struct {

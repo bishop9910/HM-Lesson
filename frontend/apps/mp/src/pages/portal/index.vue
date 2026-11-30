@@ -59,6 +59,7 @@ interface WxSubscribeApi {
 const home = ref<Home | null>(null);
 const loading = ref(false);
 const errorText = ref("");
+const unreadNotices = ref(0);
 const subscriptions = ref<SubscriptionItem[]>([]);
 const subscribing = ref(false);
 const selectedStudentId = ref(readSelectedStudentId());
@@ -94,6 +95,7 @@ async function loadNotifications(): Promise<void> {
   try {
     const res = await request<{ items: NotificationItem[] }>("/api/v1/portal/notifications", "GET", undefined, "guardian");
     const items = res.items || [];
+    unreadNotices.value = items.length;
     if (items.length === 0) return;
     const content = items.slice(0, 3).map((n) => n.title).join("\n");
     uni.showModal({
@@ -104,6 +106,7 @@ async function loadNotifications(): Promise<void> {
       success: async (r) => {
         try {
           await request("/api/v1/portal/notifications/read-all", "POST", {}, "guardian");
+          unreadNotices.value = 0;
         } catch {
           // 标记失败不阻断查看
         }
@@ -361,7 +364,10 @@ function goNotices(): void {
       <view class="quick quick-grid">
         <button class="ghost" @click="goMaterials">学习资料</button>
         <button class="ghost" @click="goRecording">录播练习</button>
-        <button class="ghost" @click="goNotices">消息中心</button>
+        <view class="quick-cell">
+          <button class="ghost" @click="goNotices">消息中心</button>
+          <text v-if="unreadNotices" class="quick-dot">{{ unreadNotices > 99 ? "99+" : unreadNotices }}</text>
+        </view>
         <button class="ghost" @click="goArchive">作业档案</button>
       </view>
 
@@ -421,6 +427,33 @@ function goNotices(): void {
 .quick-grid button {
   flex: 0 0 calc(50% - 8rpx);
   min-width: 0;
+}
+
+.quick-cell {
+  position: relative;
+  flex: 0 0 calc(50% - 8rpx);
+  display: flex;
+}
+
+.quick-cell button {
+  flex: 1;
+  width: 100%;
+}
+
+.quick-dot {
+  position: absolute;
+  top: 18rpx;
+  right: 8rpx;
+  min-width: 34rpx;
+  height: 34rpx;
+  padding: 0 8rpx;
+  border-radius: 17rpx;
+  background: #b91c1c;
+  color: #fff;
+  font-size: 20rpx;
+  line-height: 34rpx;
+  text-align: center;
+  box-sizing: border-box;
 }
 
 .children {

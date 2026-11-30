@@ -64,6 +64,10 @@ func main() {
 	router.GET("/api/v1/staff", authSrv.ListStaff)
 	router.POST("/api/v1/staff", authSrv.CreateStaff)
 	router.PATCH("/api/v1/staff/{id}", authSrv.UpdateStaff)
+	router.GET("/api/v1/staff/notifications", authSrv.ListStaffNotifications)
+	router.GET("/api/v1/staff/notifications/unread-count", authSrv.StaffNotificationUnread)
+	router.POST("/api/v1/staff/notifications/read-all", authSrv.ReadAllStaffNotifications)
+	router.POST("/api/v1/staff/notifications/{id}/read", authSrv.ReadStaffNotification)
 	router.GET("/api/v1/dashboard/summary", authSrv.DashboardSummary)
 
 	// M2：客户档案、跟进、家长审批/绑定、家长门户。
@@ -257,7 +261,7 @@ func main() {
 func buildServices(cfg conf.Config, logger *slog.Logger) (*service.Server, *biz.SubscriptionUsecase, *biz.NoticeUsecase, *gorm.DB) {
 	if cfg.DBDSN == "" {
 		logger.Warn("HM_DB_DSN 未配置，仅健康检查可用；登录/成员接口返回 503")
-		return service.New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil), nil, nil, nil
+		return service.New(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil), nil, nil, nil
 	}
 	db, err := data.Open(cfg.DBDSN)
 	if err != nil {
@@ -319,8 +323,9 @@ func buildServices(cfg conf.Config, logger *slog.Logger) (*service.Server, *biz.
 	}
 	classes := biz.NewClassUsecase(data.NewClassRepo(db))
 	notices := biz.NewNoticeUsecase(data.NewNoticeRepo(db))
+	staffNotices := biz.NewStaffNotificationUsecase(data.NewStaffNotificationRepo(db))
 	return service.New(uc, dashboard, bind, crm, importUC, tasks, subs, bookings, lessons, learning, schedules, materials,
-		biz.NewOpsUsecase(data.NewOpsRepo(db)), classes, notices, issuer), subs, notices, db
+		biz.NewOpsUsecase(data.NewOpsRepo(db)), classes, notices, staffNotices, issuer), subs, notices, db
 }
 
 // runNoticeRenotify 每 10 分钟为超过 48 小时未确认的回执再推一次（AF-15，只推一次）。
