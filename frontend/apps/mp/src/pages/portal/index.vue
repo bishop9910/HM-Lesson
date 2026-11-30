@@ -2,6 +2,13 @@
 import { computed, ref } from "vue";
 import { onShow } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
+import {
+  gradeLabel,
+  groupLabel,
+  readSelectedStudentId,
+  resolveStudentId,
+  writeSelectedStudentId,
+} from "@/utils/portal-student";
 
 interface Student {
   id: string;
@@ -54,17 +61,8 @@ const loading = ref(false);
 const errorText = ref("");
 const subscriptions = ref<SubscriptionItem[]>([]);
 const subscribing = ref(false);
+const selectedStudentId = ref(readSelectedStudentId());
 
-const groupLabels: Record<string, string> = {
-  class_active: "班课在读",
-  one_on_one: "一对一在读",
-  intent: "待转化意向",
-  visitor: "咨询访客",
-};
-const gradeLabels: Record<string, string> = {
-  c1: "初一", c2: "初二", c3: "初三",
-  g1: "高一", g2: "高二", g3: "高三", other: "其他",
-};
 const phone = computed(() => home.value?.guardian.phone ?? "");
 
 async function load(): Promise<void> {
@@ -77,6 +75,8 @@ async function load(): Promise<void> {
   errorText.value = "";
   try {
     home.value = await request<Home>("/api/v1/portal/home", "GET", undefined, "guardian");
+    selectedStudentId.value = resolveStudentId(home.value.students, selectedStudentId.value);
+    writeSelectedStudentId(selectedStudentId.value);
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       uni.removeStorageSync("hm_guardian_token");
@@ -211,16 +211,26 @@ function openStudent(id: string): void {
   uni.navigateTo({ url: `/pages/portal/student?id=${encodeURIComponent(id)}` });
 }
 
+function selectStudent(id: string): void {
+  selectedStudentId.value = id;
+  writeSelectedStudentId(id);
+}
+
+function withStudent(path: string): string {
+  const id = selectedStudentId.value;
+  return id ? `${path}?student_id=${encodeURIComponent(id)}` : path;
+}
+
 function goTasks(): void {
-  uni.navigateTo({ url: "/pages/portal/tasks/index" });
+  uni.navigateTo({ url: withStudent("/pages/portal/tasks/index") });
 }
 
 function goArchive(): void {
-  uni.navigateTo({ url: "/pages/portal/archive" });
+  uni.navigateTo({ url: withStudent("/pages/portal/archive") });
 }
 
 function goBooking(): void {
-  uni.navigateTo({ url: "/pages/portal/booking" });
+  uni.navigateTo({ url: withStudent("/pages/portal/booking") });
 }
 
 function goMaterials(): void {
@@ -228,7 +238,11 @@ function goMaterials(): void {
 }
 
 function goRecording(): void {
-  uni.navigateTo({ url: "/pages/portal/recording" });
+  uni.navigateTo({ url: withStudent("/pages/portal/recording") });
+}
+
+function goAddStudent(): void {
+  uni.navigateTo({ url: "/pages/portal/add-student" });
 }
 
 function goPassword(): void {
@@ -259,6 +273,25 @@ function goNotices(): void {
     <view v-else-if="loading && !home" class="hint">正在加载…</view>
 
     <template v-if="home">
+      <view class="children">
+        <view class="children-head">
+          <text class="children-title">我的孩子</text>
+          <text class="add-link" @tap="goAddStudent">＋ 添加学员</text>
+        </view>
+        <view v-if="home.students.length" class="child-chips">
+          <view
+            v-for="student in home.students"
+            :key="student.id"
+            class="child-chip"
+            :class="{ on: student.id === selectedStudentId }"
+            @tap="selectStudent(student.id)"
+          >
+            {{ student.name }}
+          </view>
+        </view>
+        <text v-else class="children-empty">还没有关联学员，点「添加学员」输入老师给的 6 位绑定码。</text>
+      </view>
+
       <view class="stats">
         <view class="stat" @click="goTasks">
           <text class="stat-value">{{ home.pending_tasks }}</text>
@@ -303,15 +336,22 @@ function goNotices(): void {
 
       <view v-if="!home.students.length" class="empty">
         <text class="empty-title">还没有关联学员</text>
-        <text class="empty-hint">请让老师通过你的绑定申请。</text>
+        <text class="empty-hint">点「添加学员」，输入老师给的绑定码即可加入。</text>
+        <button class="empty-btn" @tap="goAddStudent">添加学员</button>
       </view>
 
-      <view v-for="student in home.students" :key="student.id" class="card" @click="openStudent(student.id)">
+      <view
+        v-for="student in home.students"
+        :key="student.id"
+        class="card"
+        :class="{ on: student.id === selectedStudentId }"
+        @click="openStudent(student.id)"
+      >
         <view class="card-top">
           <text class="name">{{ student.name }}</text>
-          <text class="badge">{{ groupLabels[student.group_code] || student.group_code }}</text>
+          <text class="badge">{{ groupLabel(student.group_code) }}</text>
         </view>
-        <text class="meta">{{ gradeLabels[student.grade] || student.grade }} · {{ student.school || "未填学校" }}</text>
+        <text class="meta">{{ gradeLabel(student.grade) }} · {{ student.school || "未填学校" }}</text>
       </view>
 
       <view class="quick">
@@ -383,7 +423,77 @@ function goNotices(): void {
   min-width: 0;
 }
 
-.account {
+.children {
+  margin-top: 22rpx;
+}
+
+.children-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.children-title {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: $hm-text;
+}
+
+.add-link {
+  font-size: 24rpx;
+  color: $hm-primary-strong;
+}
+
+.child-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12rpx;
+  margin-top: 12rpx;
+}
+
+.child-chip {
+  padding: 12rpx 26rpx;
+  border-radius: 999rpx;
+  font-size: 26rpx;
+  color: $hm-muted;
+  background: rgba(255, 255, 255, 0.5);
+  border: 1rpx solid $hm-border;
+}
+
+.child-chip.on {
+  color: #ffffff;
+  background: $hm-primary;
+  border-color: $hm-primary;
+}
+
+.children-empty {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 24rpx;
+  line-height: 1.6;
+  color: $hm-muted;
+}
+
+.card.on {
+  border-color: $hm-primary;
+  box-shadow: 0 0 0 2rpx rgba(15, 118, 110, 0.14);
+}
+
+.empty-btn {
+  height: 76rpx;
+  margin-top: 20rpx;
+  line-height: 76rpx;
+  border-radius: 38rpx;
+  font-size: 26rpx;
+  color: #ffffff;
+  background: $hm-primary;
+}
+
+.empty-btn::after {
+  border: none;
+}
+
+
   display: flex;
   align-items: center;
   justify-content: space-between;

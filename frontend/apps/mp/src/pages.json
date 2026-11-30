@@ -30,6 +30,10 @@
       "style": { "navigationBarTitleText": "学员详情" }
     },
     {
+      "path": "pages/portal/add-student",
+      "style": { "navigationBarTitleText": "添加学员" }
+    },
+    {
       "path": "pages/portal/tasks/index",
       "style": { "navigationBarTitleText": "我的任务" }
     },

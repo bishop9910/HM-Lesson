@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { onShow } from "@dcloudio/uni-app";
+import { onLoad, onShow } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
+import { readSelectedStudentId } from "@/utils/portal-student";
 
 interface Assignment {
   id: string;
@@ -9,6 +10,8 @@ interface Assignment {
   task_title: string;
   task_type: string;
   task_description?: string;
+  student_id?: string;
+  student_name?: string;
   status: string;
   due_at?: string;
   submitted_at?: string;
@@ -21,6 +24,7 @@ const items = ref<Assignment[]>([]);
 const loading = ref(true);
 const error = ref("");
 const tab = ref<"todo" | "done">("todo");
+const studentId = ref("");
 
 const statusLabels: Record<string, string> = {
   pending: "待提交",
@@ -40,8 +44,18 @@ function overdue(a: Assignment): boolean {
 }
 
 const visible = computed(() =>
-  items.value.filter((a) => (tab.value === "todo" ? a.status === "pending" || a.status === "returned" : a.status === "submitted" || a.status === "reviewed")),
+  items.value.filter((a) => {
+    if (studentId.value && a.student_id && a.student_id !== studentId.value) return false;
+    return tab.value === "todo"
+      ? a.status === "pending" || a.status === "returned"
+      : a.status === "submitted" || a.status === "reviewed";
+  }),
 );
+
+const currentStudentName = computed(() => {
+  if (!studentId.value) return "";
+  return items.value.find((a) => a.student_id === studentId.value)?.student_name ?? "";
+});
 
 async function load(): Promise<void> {
   loading.value = true;
@@ -64,11 +78,21 @@ function open(a: Assignment): void {
   uni.navigateTo({ url: `/pages/portal/tasks/detail?id=${a.id}` });
 }
 
+onLoad((query) => {
+  const fromQuery = typeof query?.student_id === "string" ? query.student_id : "";
+  studentId.value = fromQuery || readSelectedStudentId();
+});
+
 onShow(load);
 </script>
 
 <template>
   <view class="page">
+    <view v-if="currentStudentName" class="child">
+      <text class="child-label">当前学员</text>
+      <text class="child-name">{{ currentStudentName }}</text>
+    </view>
+
     <view class="tabs">
       <view class="tab" :class="{ on: tab === 'todo' }" @tap="tab = 'todo'">待完成</view>
       <view class="tab" :class="{ on: tab === 'done' }" @tap="tab = 'done'">已提交</view>
@@ -78,7 +102,7 @@ onShow(load);
     <view v-else-if="error" class="hint error" @tap="load">{{ error }}，点此重试</view>
     <view v-else-if="visible.length === 0" class="empty">
       <text class="empty-title">{{ tab === "todo" ? "没有待完成的任务" : "还没有提交记录" }}</text>
-      <text class="empty-sub">老师下发后会出现在这里。</text>
+      <text class="empty-sub">老师下发后会出现在这里；可在家长门户切换孩子。</text>
     </view>
 
     <view v-for="a in visible" :key="a.id" class="card" @tap="open(a)">
@@ -99,6 +123,9 @@ onShow(load);
 <style lang="scss">
 @import "@/styles/tokens.scss";
 .page { min-height: 100vh; background: $hm-bg; padding: 24rpx 24rpx 60rpx; }
+.child { display: flex; align-items: baseline; gap: 12rpx; margin-bottom: 16rpx; }
+.child-label { font-size: 22rpx; color: $hm-muted; }
+.child-name { font-family: $hm-serif; font-size: 30rpx; font-weight: 600; color: $hm-ink; }
 .tabs { display: flex; background: rgba(255, 255, 255, 0.38); border: 1rpx solid $hm-rule; border-radius: 10rpx; padding: 8rpx; margin-bottom: 22rpx; }
 .tab { flex: 1; text-align: center; padding: 16rpx; font-size: 26rpx; color: $hm-muted; border-radius: 12rpx; }
 .tab.on { background: $hm-primary; color: #fff; }

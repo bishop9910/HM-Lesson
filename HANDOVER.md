@@ -103,18 +103,22 @@
   - 学习档案「应交 4 / 已交 0 / 已批 4」需核对「已交」是否只算待批，必要时改文案；
   - 工作台角标、时段页角标、预约审核列表数字需同源，避免「角标 1、列表空」。
 
-**待实现（2026-11-30，工作 1 后端已完成）：家长绑定多个学员**
+**家长绑定多个学员（2026-11-30，工作 1/2 已完成）**
 
 - 甲方明确一个家长可绑定多个学员（双胞胎/二胎），不能按“一家长一学员”设计。
 - 确定流程：老师发邀请码 → 家长凭码绑定（老师已知情，**不走待审批**）→ 家长确认/挑选学员 → 老师事后在「学员详情 → 家长账号」查看并审核（可解除/停用）。无邀请码的手机号自助申请仍走待审批。
 - 选定方案 A：邀请码**按学员生成**；家长输码后展示该学员卡片确认绑定；双胞胎各发一码；不做“通用码 + 全库挑选”。
-- **工作 1（后端）已完成，未提交**：
+- **工作 1（后端）已完成并上线**：`ab9639a` + 修复 `6b68b84`（本次是否新绑定按插入前计数），线上探针 22/22。
   - `biz/crm.go`：`BindingPreview`、`StudentGuardian`、`BindingCodeRecord`、`ErrBindingNotFound`；usecase 预览/加绑/列表/解绑/停用/发码记录。
   - `data/crm.go`：`PreviewBindingCode`、`RedeemBindingCodeForGuardian`（同一家长幂等；解绑后可凭原码恢复；他人已用返回 `ErrCodeUsed`）、`ListStudentGuardians`、`UnbindStudentGuardian`（无在读学员→disabled）、`SetStudentGuardianStatus`、`ListBindingCodes`。
   - 接口：`POST /api/v1/portal/binding-codes/preview`、`/redeem`；`GET /api/v1/students/{id}/guardians`、`PATCH/DELETE .../{guardianId}`、`GET /api/v1/students/{id}/binding-codes`。
   - 权限：家长仅操作自己；列表/发码记录 staff；解除/停用/发码 owner。
-  - `biz/crm_binding_test.go` 覆盖输入校验、幂等、状态校验、解绑与发码记录。
-- 剩余：工作 2 家长端加绑/多孩子切换、工作 3 教师端家长账号列表与解除/停用；前端开工前加载 `frontend-design`、`ui-ux-pro-max`。
+- **工作 2（家长端）已完成，待提交**：
+  - 新增 `pages/portal/add-student.vue`：输 6 位码 → 预览学员卡 → 确认加绑；已绑定直接回门户。
+  - 新增 `utils/portal-student.ts`：`readSelectedStudentId`/`writeSelectedStudentId`/`resolveStudentId`（参数→存储→首位，且仍在校验列表）、`gradeLabel`、`groupLabel`。
+  - 门户首页「我的孩子」chips 切换 + 高亮 + 空态「添加学员」；任务/预约/录播/作业档案按 `student_id` 带参并在页内过滤；`vue-tsc` 通过。
+  - 资料页暂未按孩子过滤（`/portal/materials` 仍是家长维度并集），留待后续。
+- 剩余：工作 3 教师端家长账号列表与解除/停用；工作 4/5 录播练习与通知。
 - 细节见 TODO `P0.7-b` 与 `backend-requirements.md` §3.11。
 
 **待实现（2026-11-30 记录，未开工）：通知与录播练习**

@@ -1,8 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { onShow } from "@dcloudio/uni-app";
+import { onLoad, onShow } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
 import { uploadImage } from "@/utils/cloud";
+import {
+  readSelectedStudentId,
+  resolveStudentId,
+  writeSelectedStudentId,
+} from "@/utils/portal-student";
 
 interface Student {
   id: string;
@@ -44,7 +49,8 @@ async function loadHome(): Promise<void> {
   try {
     const home = await request<{ students: Student[] }>("/api/v1/portal/home", "GET", undefined, "guardian");
     students.value = home.students || [];
-    if (!studentId.value) studentId.value = students.value[0]?.id ?? "";
+    studentId.value = resolveStudentId(students.value, studentId.value);
+    writeSelectedStudentId(studentId.value);
   } catch {
     students.value = [];
   }
@@ -71,6 +77,7 @@ async function load(): Promise<void> {
 
 function onStudentChange(e: { detail: { value: number } }): void {
   studentId.value = students.value[e.detail.value]?.id ?? studentId.value;
+  writeSelectedStudentId(studentId.value);
   submissions.value = [];
   void load();
 }
@@ -152,6 +159,11 @@ async function removeSubmission(item: Submission): Promise<void> {
     uni.showToast({ title: err instanceof ApiError ? err.message : "删除失败", icon: "none" });
   }
 }
+
+onLoad((query) => {
+  const fromQuery = typeof query?.student_id === "string" ? query.student_id : "";
+  studentId.value = fromQuery || readSelectedStudentId();
+});
 
 onShow(async () => {
   await loadHome();

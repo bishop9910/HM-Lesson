@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { ref } from "vue";
-import { onShow } from "@dcloudio/uni-app";
+import { computed, ref } from "vue";
+import { onLoad, onShow } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
+import { readSelectedStudentId } from "@/utils/portal-student";
 
 interface Assignment {
   id: string;
   task_title: string;
   task_type: string;
+  student_id?: string;
+  student_name?: string;
   status: string;
   due_at?: string;
   reviewed_at?: string;
@@ -17,6 +20,15 @@ interface Assignment {
 const items = ref<Assignment[]>([]);
 const loading = ref(true);
 const error = ref("");
+const studentId = ref("");
+
+const visible = computed(() =>
+  items.value.filter((a) => !studentId.value || !a.student_id || a.student_id === studentId.value),
+);
+const currentStudentName = computed(() => {
+  if (!studentId.value) return "";
+  return items.value.find((a) => a.student_id === studentId.value)?.student_name ?? "";
+});
 
 function fmt(iso?: string): string {
   if (!iso) return "—";
@@ -45,6 +57,11 @@ function open(a: Assignment): void {
   uni.navigateTo({ url: `/pages/portal/tasks/detail?id=${a.id}` });
 }
 
+onLoad((query) => {
+  const fromQuery = typeof query?.student_id === "string" ? query.student_id : "";
+  studentId.value = fromQuery || readSelectedStudentId();
+});
+
 onShow(load);
 </script>
 
@@ -52,15 +69,15 @@ onShow(load);
   <view class="page">
     <view class="head">
       <text class="title">作业档案</text>
-      <text class="sub">{{ items.length }} 次已批阅</text>
+      <text class="sub">{{ currentStudentName || `${visible.length} 次已批阅` }}</text>
     </view>
     <view v-if="loading" class="hint">加载中…</view>
     <view v-else-if="error" class="hint error" @tap="load">{{ error }}，点此重试</view>
-    <view v-else-if="items.length === 0" class="empty">
+    <view v-else-if="visible.length === 0" class="empty">
       <text class="empty-title">还没有批阅记录</text>
       <text class="empty-sub">老师批阅后的作业会归档在这里。</text>
     </view>
-    <view v-for="a in items" :key="a.id" class="card" @tap="open(a)">
+    <view v-for="a in visible" :key="a.id" class="card" @tap="open(a)">
       <view class="row">
         <text class="name">{{ a.task_title }}</text>
         <text v-if="a.score !== undefined" class="score">{{ a.score }} 分</text>

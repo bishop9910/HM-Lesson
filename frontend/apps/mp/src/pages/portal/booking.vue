@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { onShow } from "@dcloudio/uni-app";
+import { onLoad, onShow } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
+import {
+  gradeLabel,
+  readSelectedStudentId,
+  resolveStudentId,
+  writeSelectedStudentId,
+} from "@/utils/portal-student";
 
 interface Student {
   id: string;
@@ -74,9 +80,8 @@ async function load(): Promise<void> {
     students.value = home.students;
     slots.value = slotRes.items;
     bookings.value = bookingRes.items;
-    if (!students.value.some((item) => item.id === activeStudent.value)) {
-      activeStudent.value = students.value.length > 0 ? students.value[0].id : "";
-    }
+    activeStudent.value = resolveStudentId(students.value, activeStudent.value);
+    writeSelectedStudentId(activeStudent.value);
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) {
       uni.removeStorageSync("hm_guardian_token");
@@ -91,6 +96,7 @@ async function load(): Promise<void> {
 
 function pickStudent(id: string): void {
   activeStudent.value = id;
+  writeSelectedStudentId(id);
 }
 
 async function book(slot: Slot): Promise<void> {
@@ -137,6 +143,11 @@ async function cancel(booking: Booking): Promise<void> {
   }
 }
 
+onLoad((query) => {
+  const fromQuery = typeof query?.student_id === "string" ? query.student_id : "";
+  activeStudent.value = fromQuery || readSelectedStudentId();
+});
+
 onShow(load);
 </script>
 
@@ -145,7 +156,7 @@ onShow(load);
     <view v-if="loading" class="hint">加载中…</view>
     <view v-else-if="error" class="hint error" @tap="load">{{ error }}，点此重试</view>
     <template v-else>
-      <view v-if="students.length === 0" class="hint">还没有绑定学员，请先在首页提交绑定申请。</view>
+      <view v-if="students.length === 0" class="hint">还没有绑定学员，请回家长门户点「添加学员」。</view>
       <template v-else>
         <view v-if="students.length > 1" class="students">
           <text
@@ -155,7 +166,7 @@ onShow(load);
             :class="{ active: student.id === activeStudent }"
             @tap="pickStudent(student.id)"
           >
-            {{ student.name }}<text v-if="student.grade"> · {{ student.grade }}</text>
+            {{ student.name }}<text v-if="student.grade"> · {{ gradeLabel(student.grade) }}</text>
           </text>
         </view>
 
