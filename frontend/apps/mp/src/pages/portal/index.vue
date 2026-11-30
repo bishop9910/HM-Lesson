@@ -493,7 +493,7 @@ function goNotices(): void {
   border: none;
 }
 
-
+.account {
   display: flex;
   align-items: center;
   justify-content: space-between;
