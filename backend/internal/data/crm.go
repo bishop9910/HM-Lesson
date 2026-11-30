@@ -643,6 +643,11 @@ func (r *crmRepo) RedeemBindingCodeForGuardian(ctx context.Context, guardianID, 
 		} else if time.Now().UTC().After(bc.ExpiresAt) {
 			return biz.ErrCodeExpired
 		}
+		var before int64
+		if err := tx.Raw(`SELECT COUNT(*) FROM student_guardians WHERE guardian_id = ? AND student_id = ?`,
+			guardianID, bc.StudentID).Scan(&before).Error; err != nil {
+			return err
+		}
 		// 邀请码对同一个家长是幂等的；解绑后再次输同一个码也应允许恢复绑定。
 		if err := tx.Exec(`INSERT IGNORE INTO student_guardians (id,student_id,guardian_id,relation,is_primary) VALUES (?,?,?,'parent',0)`,
 			biz.NewID(), bc.StudentID, guardianID).Error; err != nil {
@@ -656,12 +661,7 @@ func (r *crmRepo) RedeemBindingCodeForGuardian(ctx context.Context, guardianID, 
 		if err := tx.Exec(`UPDATE guardians SET status='active', bound_at=COALESCE(bound_at,NOW(3)), rejected_reason=NULL WHERE id=?`, guardianID).Error; err != nil {
 			return err
 		}
-		var bound int64
-		if err := tx.Raw(`SELECT COUNT(*) FROM student_guardians WHERE guardian_id = ? AND student_id = ?`,
-			guardianID, bc.StudentID).Scan(&bound).Error; err != nil {
-			return err
-		}
-		preview = biz.BindingPreview{Student: student.toBiz(), AlreadyBound: bound > 0}
+		preview = biz.BindingPreview{Student: student.toBiz(), AlreadyBound: before > 0}
 		return nil
 	})
 	if err != nil {
