@@ -130,11 +130,9 @@ func main() {
 	router.PATCH("/api/v1/task-templates/{id}", authSrv.UpdateTemplate)
 	router.DELETE("/api/v1/task-templates/{id}", authSrv.DeleteTemplate)
 	router.POST("/api/v1/assignments/{id}/review", authSrv.ReviewAssignment)
-	// M10-C：教师端录播提交反馈队列。
+	// M10-C：旧录播提交链路只读保留；练习已改为任务下发（ADR-040）。
 	router.GET("/api/v1/recording-services", authSrv.ListAllRecordingServices)
 	router.GET("/api/v1/recording-submissions", authSrv.ListRecordingSubmissions)
-	router.PATCH("/api/v1/recording-submissions/{id}/review", authSrv.ReviewRecordingSubmission)
-	router.DELETE("/api/v1/recording-submissions/{id}", authSrv.DeleteRecordingSubmission)
 	// M10-D：教师排课表（按日期的一节课，点名/作业/课堂记录）。
 	router.GET("/api/v1/schedules", authSrv.ListSchedules)
 	router.POST("/api/v1/schedules", authSrv.CreateSchedule)
@@ -149,8 +147,6 @@ func main() {
 	// M10-A/C：家长查看录播服务期、提交练习/笔记并看反馈。
 	router.GET("/api/v1/portal/recording-services", authSrv.PortalRecordingServices)
 	router.GET("/api/v1/portal/recording-submissions", authSrv.PortalRecordingSubmissions)
-	router.POST("/api/v1/portal/recording-submissions", authSrv.PortalCreateRecordingSubmission)
-	router.DELETE("/api/v1/portal/recording-submissions/{id}", authSrv.PortalDeleteRecordingSubmission)
 
 	// M3 增强：微信订阅消息（一次性订阅授权 + 进程内投递）。
 	router.GET("/api/v1/portal/subscriptions", authSrv.PortalSubscriptions)

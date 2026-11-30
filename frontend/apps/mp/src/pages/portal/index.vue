@@ -360,7 +360,7 @@ function goNotices(): void {
       </view>
       <view class="quick quick-grid">
         <button class="ghost" @click="goMaterials">学习资料</button>
-        <button class="ghost" @click="goRecording">录播提交</button>
+        <button class="ghost" @click="goRecording">录播练习</button>
         <button class="ghost" @click="goNotices">消息中心</button>
         <button class="ghost" @click="goArchive">作业档案</button>
       </view>

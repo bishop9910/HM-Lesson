@@ -62,7 +62,7 @@
 
 **已实现**：`000013`–`000015`；学员标签/年级筛选、录播服务期、资料 audience；任务 course_type/年级筛选、周课表与时段抽屉；录播自主提交/教师反馈、学情时间线、作业汇总。
 
-**关键口径冲突（已定，不要再做错）**：录播不建任务（Q33），只做服务期 + 自主提交/反馈，独立计数，不写 task_assignments / lesson_ledger。
+**关键口径冲突（已定，不要再做错）**：录播服务期独立；录播练习已改走任务体系下发（ADR-040），复用 `task_assignments`/`submissions`，不再写 `recording_submissions`。
 
 **建议后续顺序**：空库验证迁移 → 真机走查 → 录播通知（合并 P1 AF-07 的教师维度）→ 门户待反馈计数。
 
@@ -122,17 +122,17 @@
   - `pkg-teacher/pages/student/index.vue` 新增「家长账号」区：`GET /students/{id}/guardians` 列出手机号/状态/绑定时间；owner 可「停用/启用」（`PATCH .../{guardianId}`）与「解除」（`DELETE .../{guardianId}`），均二次确认。
   - assistant 只读；无绑定显示空态；绑定码提示补充“已登录家长可在门户「添加学员」输入此码加绑”。
   - `vue-tsc --noEmit` 通过。
-- **工作 4（录播练习）已完成，待提交**：
+- **工作 4（录播练习）已完成并提交 `cad1573`**：
   - 后端 `tasks.course_type` 已支持 `recording`（`IsValidCourse` 早已包含）；`assignmentDTO` 增 `course_type`，`TaskAssignment`/`assignmentSelect`/`scanAssignment` 同步带出，家长端可识别「录播练习」。
   - 教师端 `pkg-teacher/pages/tasks/index.vue`：新建任务课程类型加「录播练习」；切到录播时自动只显示并勾选 `course_tags` 含 `recording` 的在读学员；列表筛选加「录播练习」。
   - 家长端 `pages/portal/tasks/index.vue`：任务卡显示「录播练习」标识，提交/批阅复用现有任务详情。
   - 发布通知复用 `task_published`；`go build/test`、`vue-tsc` 通过。
-- 剩余：工作 5 通知/红点 + 录播提交流重构（N10）。
+- 剩余：工作 5 的通知/红点/教师删除权；N10 录播提交流重构已完成（见下）。
 - 细节见 TODO `P0.7-b` 与 `backend-requirements.md` §3.11。
 
-**待实现（2026-11-30 记录，未开工）：通知与录播练习**
+**工作 5 记录（2026-11-30）：通知、红点、删除权与录播重构**
 
-- 录播练习目前**不能由老师布置**：`tasks.course_type` 只有 `class/one_on_one`，`recording_submissions` 只能家长自主提交；需扩 `course_type=recording`，按 `course_tags` 含 recording 的学员发布，复用 `task_assignments/submissions` 与批阅。
+- 录播练习现在可以布置：`tasks.course_type=recording`，发布按 `course_tags` 含 recording 的学员下发；教师任务页已加「录播练习」并自动筛选/勾选录播学员（工作 4，`cad1573`）。
 - 通知：`notifications.guardian_id NOT NULL`，教师维度未建；录播反馈、资料下发、老师通知均无微信投递；家长/教师端无红点。
 - 新增微信模板建议：`recording_reviewed`（学员/练习/反馈，不用 number 分数）、`material_published`（资料名/时间）、`notice_published`（标题/时间/内容）；录播练习发布**直接复用现有 `task_published` 模板与 ID**（`qV_nVYIcFpaTP71yWyu-6JvxPEhioIGjm2Ma8ULBP7w`），不新增模板、不改环境变量；其余模板待用户申请审核通过后再接。
 - 计划 6 次工作 / 7 次提交（工作 5 拆两个 commit：通知红点 + 录播重构）；新增工作 4（录播练习）与工作 5（通知、红点、录播重构）；细节与模板申请表见 TODO `P0.7-c`。
@@ -145,7 +145,14 @@
 - 教师端：「新建任务」课程类型加「录播」；「录播反馈」改为按 `course_type=recording` 的待批阅任务队列，工作台角标同源。
 - 家长端：「录播提交」改为「录播练习」任务列表 + 任务详情提交（可传图），不再直接写 `recording_submissions`。
 - 旧链路：`recording_submissions` 表与 `/recording-submissions`、`/portal/recording-submissions` 停止写入，保留只读一版；确认无数据后迁移删表、接口、页面与 `recording.submission.*` 审计。
-- 文档：新增 ADR-040「录播练习纳入任务体系」，修订 ADR-033/Q33「录播不建任务」为“服务期独立；练习走任务”；细节见 TODO `P0.7-c` N10 与工作 5。
+- 文档：已新增 ADR-040「录播练习纳入任务体系」，修订 ADR-033/Q33「录播不建任务」为“服务期独立；练习走任务”；细节见 TODO `P0.7-c` N10 与工作 5。
+
+**N10 已落地（2026-11-30，未提交）**：
+- 教师端 `pkg-teacher/pages/recording/index.vue` 重写：读 `GET /api/v1/reviews`，只显示 `course_type=recording` 的待批阅 assignment，点击进任务详情批阅。
+- 家长端 `pages/portal/recording.vue` 重写：读 `GET /api/v1/portal/tasks`，只显示 `course_type=recording` 的 assignment，点击进任务详情提交；多孩子 chips。
+- 旧写路由已从 `cmd/hm/main.go` 移除：`POST /portal/recording-submissions`、`PATCH/DELETE /recording-submissions/{id}`、`DELETE /portal/recording-submissions/{id}`；保留两个 GET 只读。
+- 门户入口文案改「录播练习」，`pages.json` 标题改「录播练习」「录播练习批阅」，工作台磁贴改「录播练习 / 待批阅的练习」。
+- `go build/vet/test`、`gofmt`、`vue-tsc` 通过；旧 `recording_submissions` 表待确认无数据后删除。
 
 ---
 

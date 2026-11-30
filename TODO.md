@@ -216,11 +216,11 @@
 - [ ] N7 红点：家长端消息中心/录播反馈/待办角标；教师端工作台待批阅/录播反馈/预约角标同源
 - [ ] N8 新模板申请说明 + `HM_WX_SUBSCRIBE_TEMPLATES` 扩展
 - [ ] N9 **教师删除权**：通知（含已有回执，级联删 `notice_receipts`）、任务（含已发布/已结束，级联删 `task_assignments`/`submissions`/相关通知）、单份作业提交都可被老师删除；二次确认 + 审计，家长端同步消失
-- [ ] N10 **录播提交流重构（工作 5，用户 2026-11-30 明确）**：录播提交不是学生自发上传，而是**老师先发布录播练习任务**，学生再在任务下提交。实现上直接复用任务体系，不建第二套状态机：
-  - 后端：`tasks.course_type` 允许 `recording`；发布按 `course_tags` 含 recording 下发（也允许老师手动选）；提交/批阅复用 `task_assignments`/`submissions`（`file_ids` 已支持图片）。
-  - 教师端：「新建任务」课程类型加「录播」；「录播反馈」页从 `recording_submissions` 列表改为按 `course_type=recording` 的任务待批阅队列；工作台角标同源。
-  - 家长端：「录播提交」从自由上传改为「录播练习」任务列表 + 任务详情提交（可传图），不再直接 POST `/portal/recording-submissions`；旧提交记录如需保留则只读展示。
-  - 旧链路降级：`recording_submissions` 表与 `/api/v1/recording-submissions`、`/portal/recording-submissions` 停止写入，保留只读一个版本；确认无数据后迁移删除表、接口、页面与 `recording.submission.*` 审计。
+- [x] N10 **录播提交流重构（工作 5，用户 2026-11-30 明确）**：录播提交不是学生自发上传，而是**老师先发布录播练习任务**，学生再在任务下提交。已按下面方案重构（旧表待清理）：
+  - [x] 后端：`tasks.course_type` 允许 `recording`；发布按 `course_tags` 含 recording 下发（也允许老师手动选）；提交/批阅复用 `task_assignments`/`submissions`（`file_ids` 已支持图片）。
+  - [x] 教师端：「录播练习」页改为读取 `GET /reviews` 中 `course_type=recording` 的待批阅队列，进入任务详情批阅；工作台入口文案同步。
+  - [x] 家长端：「录播提交」改为「录播练习」任务列表 + 任务详情提交，不再直接 POST `/portal/recording-submissions`。
+  - [x] 旧链路降级：删除 `POST /portal/recording-submissions`、`PATCH/DELETE /recording-submissions/{id}`、`DELETE /portal/recording-submissions/{id}` 路由，保留两个 GET 只读；`recording_submissions` 表待确认无数据后迁移删除。
   - 文档：新增 ADR-040「录播练习纳入任务体系」，修订 ADR-033/Q33「录播不建任务」为“录播服务期独立；录播练习走任务”。
   - 理由：复用发布/下发/截止/重交/批阅/打回/通知/删除全套能力，避免两套状态机与两套通知；旧方案只适合“学生自主上传”，与甲方“老师布置”不符。
 
@@ -250,6 +250,8 @@
 - **工作 4 · 录播练习（已完成）**：后端 `tasks.course_type=recording` + 按课程标签选择学员；教师端新建任务增加「录播练习」；家长任务列表/详情显示；发布通知复用 `task_published`
   - commit `feat(recording): 教师布置录播练习`
 - **工作 5 · 通知、红点与录播重构**：`notifications` 加教师维度、资料/通知/录播反馈新模板、家长/教师红点；模板申请文档；教师删除通知/任务/单份提交（含已回执、已批阅）；**N10 录播提交流重构**——老师发录播练习任务、学生任务下提交，复用 `tasks/task_assignments/submissions`，旧 `recording_submissions` 自主上传链路停写并下线
+  - [x] N10 前端两页已切任务体系、旧写路由已移除（2026-11-30，未提交）
+  - [ ] 教师删除权 N9、通知教师维度与新模板、红点
   - commit `feat(notify): 录播/资料/通知微信提醒与红点`
   - commit `refactor(recording): 录播练习改为教师任务下发`
 

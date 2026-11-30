@@ -659,6 +659,26 @@
 
 **遗留**：不自动退课时；不做跨天冲突；批量重复中间冲突整批拒绝、不建部分。
 
+## ADR-040 录播练习纳入任务体系，旧录播提交链路停写
+
+**背景**：M10 的录播提交是「家长自主上传 → 老师反馈」，与甲方实际流程（老师先布置录播练习、学生再提交）不符；同时两套提交/反馈状态机导致通知、计数、删除都要各做一遍。
+
+**决定**：
+- 录播练习直接复用任务体系：`tasks.course_type='recording'`，发布时按学员 `course_tags` 含 `recording` 过滤（老师仍可手动调整），下发到 `task_assignments`，提交/重交/批阅/打回/删除全部复用任务链路。
+- 教师端「录播练习」页改为读取 `GET /api/v1/reviews` 中 `course_type=recording` 的待批阅 assignment，点击进入既有任务详情批阅；不再维护独立的反馈队列。
+- 家长端「录播练习」页改为读取 `GET /api/v1/portal/tasks` 中 `course_type=recording` 的 assignment，点击进入既有任务详情提交；不再直接创建 `recording_submissions`。
+- 旧链路停写：删除 `POST /api/v1/portal/recording-submissions`、`PATCH/DELETE /api/v1/recording-submissions/{id}`、`DELETE /api/v1/portal/recording-submissions/{id}` 路由；保留两个 GET 只读一版。
+- `recording_submissions` 表与旧页面暂不删除，等确认无数据后随下一次迁移清理。
+- 通知复用 `task_published` / `task_reviewed` / `task_returned`，录播练习发布不需要新模板。
+
+**理由**：复用发布、下发、截止、重交、批阅、打回、通知、删除全套能力，避免两套状态机与两套通知；既有页面与接口改造成本最低。
+
+**影响**：`frontend/apps/mp/src/pkg-teacher/pages/recording/index.vue`、`frontend/apps/mp/src/pages/portal/recording.vue` 重写；`backend/cmd/hm/main.go` 移除写路由；任务 assignment DTO 已带 `course_type`（工作 4）。无迁移。
+
+**回滚**：恢复上述四条写路由与旧页面即可；已停写期间的新数据都在任务链路，不与旧表冲突。
+
+**遗留**：旧 `recording_submissions` 数据与表未删；旧 `recording_submissions` 的审计与删除接口保留只读代码，待清理。
+
 
 
 
