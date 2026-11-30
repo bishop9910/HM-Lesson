@@ -275,6 +275,12 @@ func (r *crmRepo) DeleteStudent(ctx context.Context, studentID string) error {
 			args  []any
 		}{
 			{"DELETE FROM submissions WHERE assignment_id IN (SELECT id FROM task_assignments WHERE student_id = ?)", []any{studentID}},
+			{"DELETE FROM recording_submissions WHERE student_id = ?", []any{studentID}},
+			{"DELETE FROM recording_services WHERE student_id = ?", []any{studentID}},
+			{"DELETE FROM student_observations WHERE student_id = ?", []any{studentID}},
+			{"DELETE FROM student_tags WHERE student_id = ?", []any{studentID}},
+			{"DELETE FROM course_schedules WHERE student_id = ?", []any{studentID}},
+			{"DELETE FROM material_download_logs WHERE student_id = ?", []any{studentID}},
 			{"DELETE FROM notifications WHERE student_id = ?", []any{studentID}},
 			{"DELETE FROM task_assignments WHERE student_id = ?", []any{studentID}},
 			{"DELETE FROM bookings WHERE student_id = ?", []any{studentID}},
