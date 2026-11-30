@@ -26,6 +26,7 @@ interface Student {
   name: string;
   grade: string;
   group_code: string;
+  course_tags?: string[];
 }
 
 interface TaskTemplate {
@@ -50,6 +51,7 @@ const statusLabels: Record<string, string> = {
 const courseLabels: Record<string, string> = {
   class: "班课",
   one_on_one: "一对一",
+  recording: "录播练习",
 };
 const gradeLabels: Record<string, string> = {
   c1: "初一",
@@ -99,6 +101,20 @@ const type = ref("homework");
 const createCourse = ref("class");
 const dueDate = ref(defaultDate());
 const dueTime = ref("20:00");
+const COURSE_KEYS = ["class", "one_on_one", "recording"] as const;
+const pickableStudents = computed(() =>
+  createCourse.value === "recording"
+    ? students.value.filter((s) => (s.course_tags ?? []).includes("recording"))
+    : students.value,
+);
+
+function onCourseChange(e: { detail: { value: number } }): void {
+  createCourse.value = COURSE_KEYS[Number(e.detail.value)] ?? "class";
+  selected.value = [];
+  if (createCourse.value === "recording") {
+    selected.value = pickableStudents.value.map((s) => s.id);
+  }
+}
 
 function defaultDate(): string {
   const d = new Date();
@@ -234,7 +250,7 @@ function previewTask(urls: string[], current: string): void {
 }
 
 function selectAll(): void {
-  selected.value = selected.value.length === students.value.length ? [] : students.value.map((s) => s.id);
+  selected.value = selected.value.length === pickableStudents.value.length ? [] : pickableStudents.value.map((s) => s.id);
 }
 
 const canSave = computed(() => title.value.trim().length > 0 && selected.value.length > 0);
@@ -378,6 +394,7 @@ onShow(load);
       <view class="chip" :class="{ on: !courseType }" @tap="courseType = ''; load()">全部课程</view>
       <view class="chip" :class="{ on: courseType === 'class' }" @tap="courseType = 'class'; load()">班课</view>
       <view class="chip" :class="{ on: courseType === 'one_on_one' }" @tap="courseType = 'one_on_one'; load()">一对一</view>
+      <view class="chip" :class="{ on: courseType === 'recording' }" @tap="courseType = 'recording'; load()">录播练习</view>
     </view>
 
     <view class="filter-bar">
@@ -464,7 +481,7 @@ onShow(load);
           </view>
         </view>
         <view class="field-row">
-          <picker :range="['班课', '一对一']" @change="createCourse = ['class', 'one_on_one'][Number($event.detail.value)]">
+          <picker :range="['班课', '一对一', '录播练习']" @change="onCourseChange">
             <view class="picker">课程类型：{{ courseLabels[createCourse] }}</view>
           </picker>
         </view>
@@ -485,11 +502,13 @@ onShow(load);
           <text class="link" @tap="selectAll">全选/取消</text>
         </view>
         <scroll-view scroll-y class="student-list">
-          <view v-for="s in students" :key="s.id" class="student" :class="{ on: selected.includes(s.id) }" @tap="toggleStudent(s.id)">
+          <view v-for="s in pickableStudents" :key="s.id" class="student" :class="{ on: selected.includes(s.id) }" @tap="toggleStudent(s.id)">
             <text>{{ s.name }}</text>
-            <text class="grade">{{ s.grade }} · {{ s.group_code }}</text>
+            <text class="grade">{{ gradeLabels[s.grade] || s.grade }} · {{ s.group_code }}</text>
           </view>
-          <view v-if="students.length === 0" class="hint">暂无在读学员，请先添加学员。</view>
+          <view v-if="pickableStudents.length === 0" class="hint">
+            {{ createCourse === "recording" ? "还没有录播课学员，请先在学员档案勾选「录播课」。" : "暂无在读学员，请先添加学员。" }}
+          </view>
         </scroll-view>
 
         <view class="actions">

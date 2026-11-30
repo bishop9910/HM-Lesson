@@ -76,6 +76,7 @@ type TaskAssignment struct {
 	TaskID        string
 	TaskTitle     string
 	TaskType      string
+	CourseType    string
 	TaskDesc      string
 	TaskFiles     []string
 	StudentID     string

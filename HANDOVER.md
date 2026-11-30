@@ -122,7 +122,12 @@
   - `pkg-teacher/pages/student/index.vue` 新增「家长账号」区：`GET /students/{id}/guardians` 列出手机号/状态/绑定时间；owner 可「停用/启用」（`PATCH .../{guardianId}`）与「解除」（`DELETE .../{guardianId}`），均二次确认。
   - assistant 只读；无绑定显示空态；绑定码提示补充“已登录家长可在门户「添加学员」输入此码加绑”。
   - `vue-tsc --noEmit` 通过。
-- 剩余：工作 4/5 录播练习与通知。
+- **工作 4（录播练习）已完成，待提交**：
+  - 后端 `tasks.course_type` 已支持 `recording`（`IsValidCourse` 早已包含）；`assignmentDTO` 增 `course_type`，`TaskAssignment`/`assignmentSelect`/`scanAssignment` 同步带出，家长端可识别「录播练习」。
+  - 教师端 `pkg-teacher/pages/tasks/index.vue`：新建任务课程类型加「录播练习」；切到录播时自动只显示并勾选 `course_tags` 含 `recording` 的在读学员；列表筛选加「录播练习」。
+  - 家长端 `pages/portal/tasks/index.vue`：任务卡显示「录播练习」标识，提交/批阅复用现有任务详情。
+  - 发布通知复用 `task_published`；`go build/test`、`vue-tsc` 通过。
+- 剩余：工作 5 通知/红点 + 录播提交流重构（N10）。
 - 细节见 TODO `P0.7-b` 与 `backend-requirements.md` §3.11。
 
 **待实现（2026-11-30 记录，未开工）：通知与录播练习**

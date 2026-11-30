@@ -289,7 +289,7 @@ func scanAssignment(row interface{ Scan(...any) error }) (*biz.TaskAssignment, e
 	var score sql.NullFloat64
 	var reviewRaw []byte
 	var taskFileRaw []byte
-	if err := row.Scan(&a.ID, &a.TaskID, &a.TaskTitle, &a.TaskType, &a.TaskDesc, &taskFileRaw, &a.StudentID, &a.StudentName,
+	if err := row.Scan(&a.ID, &a.TaskID, &a.TaskTitle, &a.TaskType, &a.CourseType, &a.TaskDesc, &taskFileRaw, &a.StudentID, &a.StudentName,
 		&a.Status, &due, &submitted, &reviewed, &score, &a.Comment, &a.ReturnReason, &reviewRaw, &a.CreatedAt); err != nil {
 		return nil, err
 	}
@@ -320,7 +320,7 @@ func scanAssignment(row interface{ Scan(...any) error }) (*biz.TaskAssignment, e
 }
 
 const assignmentSelect = `
-SELECT a.id,a.task_id,t.title,t.type,t.description,t.file_ids,a.student_id,s.name,a.status,t.due_at,
+SELECT a.id,a.task_id,t.title,t.type,t.course_type,t.description,t.file_ids,a.student_id,s.name,a.status,t.due_at,
  a.submitted_at,a.reviewed_at,a.score,a.comment,a.return_reason,a.review_file_ids,a.created_at
 FROM task_assignments a
 JOIN tasks t ON t.id=a.task_id

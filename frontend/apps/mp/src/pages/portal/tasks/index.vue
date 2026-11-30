@@ -9,6 +9,7 @@ interface Assignment {
   task_id: string;
   task_title: string;
   task_type: string;
+  course_type: string;
   task_description?: string;
   student_id?: string;
   student_name?: string;
@@ -111,6 +112,7 @@ onShow(load);
         <text class="badge" :class="a.status">{{ statusLabels[a.status] }}</text>
       </view>
       <view class="meta">
+        <text v-if="a.course_type === 'recording'" class="course">录播练习</text>
         <text>截止 {{ fmt(a.due_at) }}</text>
         <text v-if="overdue(a)" class="late">已逾期</text>
         <text v-if="a.score !== undefined">评分 {{ a.score }}</text>
@@ -139,6 +141,7 @@ onShow(load);
 .badge.submitted { background: #dbeafe; color: #1e40af; }
 .meta { display: flex; gap: 18rpx; color: $hm-muted; font-size: 23rpx; margin-top: 12rpx; }
 .late { color: $hm-danger; }
+.course { color: $hm-primary-strong; font-weight: 600; }
 .reason { display: block; margin-top: 10rpx; color: #991b1b; font-size: 23rpx; }
 .hint { color: $hm-muted; text-align: center; padding: 40rpx 0; }
 .hint.error { color: $hm-danger; }

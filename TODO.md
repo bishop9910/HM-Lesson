@@ -207,9 +207,9 @@
 - **红点缺失**：教师工作台只有预约角标；家长门户/消息中心没有未读角标；录播反馈页无「待反馈」计数。
 
 待做（按优先级）
-- [ ] N1 **教师布置录播练习**：`tasks.course_type` 增加 `recording`（更新 ADR-033/Q33），发布时按学员 `course_tags` 含 recording 下发，复用 `task_assignments/submissions` 与现有批阅；教师端新建任务课程类型加「录播」；家长「我的任务」展示
-- [ ] N2 录播练习发布 → 家长订阅消息：**直接复用现有 `task_published` 模板与 ID**（`qV_nVYIcFpaTP71yWyu-6JvxPEhioIGjm2Ma8ULBP7w`，`thing6` 练习名、`time4` 截止），不再单独申请模板、不改环境变量；录播练习发布与普通作业发布走同一条投递
-- [ ] N3 录播练习/作业反馈 → 家长订阅消息（建议新模板 `recording_reviewed`，字段：学员姓名/练习名称/反馈内容，**不要 number 分数字段**，避免 47003；模板 ID 待审批后再接）
+- [x] N1 **教师布置录播练习**（工作 4 已完成）：`tasks.course_type` 支持 `recording`；教师端新建任务可选「录播练习」并自动筛选/勾选 `course_tags` 含 recording 的学员；家长「我的任务」显示「录播练习」标识；复用 `task_assignments/submissions` 与现有批阅
+- [x] N2 录播练习发布 → 家长订阅消息：直接复用现有 `task_published` 模板与 ID（`qV_nVYIcFpaTP71yWyu-6JvxPEhioIGjm2Ma8ULBP7w`，`thing6` 练习名、`time4` 截止），发布走同一投递
+- [ ] N3 录播练习/作业反馈 → 家长订阅消息（复用 `task_reviewed`/`task_returned` 即可；如甲方要单独文案再申请 `recording_reviewed`，不要 number 分数字段）
 - [ ] N4 家长提交录播练习 → 教师站内红点（教师无微信 openid，只能站内；`notifications` 加 `staff_id` 维度）
 - [ ] N5 资料下发 → 家长订阅消息（新模板 `material_published`）
 - [ ] N6 老师发通知 → 家长订阅消息（新模板 `notice_published`）
@@ -247,7 +247,7 @@
   - commit `feat(portal): 家长添加学员与多孩子切换`
 - **工作 3 · 教师端**：学员详情「家长账号」列表（手机号/状态/绑定时间）、解除/停用二次确认
   - commit `feat(teacher): 学员详情家长账号审核`
-- **工作 4 · 录播练习**：后端 `tasks.course_type=recording` + 按课程标签发布；教师端新建任务增加「录播」；家长任务列表/详情展示；ADR 更新
+- **工作 4 · 录播练习（已完成）**：后端 `tasks.course_type=recording` + 按课程标签选择学员；教师端新建任务增加「录播练习」；家长任务列表/详情显示；发布通知复用 `task_published`
   - commit `feat(recording): 教师布置录播练习`
 - **工作 5 · 通知、红点与录播重构**：`notifications` 加教师维度、资料/通知/录播反馈新模板、家长/教师红点；模板申请文档；教师删除通知/任务/单份提交（含已回执、已批阅）；**N10 录播提交流重构**——老师发录播练习任务、学生任务下提交，复用 `tasks/task_assignments/submissions`，旧 `recording_submissions` 自主上传链路停写并下线
   - commit `feat(notify): 录播/资料/通知微信提醒与红点`

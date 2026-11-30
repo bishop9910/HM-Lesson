@@ -46,6 +46,7 @@ type assignmentDTO struct {
 	TaskID        string          `json:"task_id"`
 	TaskTitle     string          `json:"task_title"`
 	TaskType      string          `json:"task_type"`
+	CourseType    string          `json:"course_type"`
 	TaskDesc      string          `json:"task_description,omitempty"`
 	TaskFileIDs   []string        `json:"task_file_ids"`
 	StudentID     string          `json:"student_id,omitempty"`
@@ -104,7 +105,7 @@ func toSubmissionDTO(s biz.Submission) submissionDTO {
 
 func toAssignmentDTO(a biz.TaskAssignment) assignmentDTO {
 	d := assignmentDTO{
-		ID: a.ID, TaskID: a.TaskID, TaskTitle: a.TaskTitle, TaskType: a.TaskType, TaskDesc: a.TaskDesc,
+		ID: a.ID, TaskID: a.TaskID, TaskTitle: a.TaskTitle, TaskType: a.TaskType, CourseType: a.CourseType, TaskDesc: a.TaskDesc,
 		TaskFileIDs: a.TaskFiles,
 		StudentID:   a.StudentID, StudentName: a.StudentName, Status: a.Status,
 		DueAt: fmtTime(a.DueAt), SubmittedAt: fmtTime(a.SubmittedAt), ReviewedAt: fmtTime(a.ReviewedAt),
