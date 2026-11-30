@@ -146,6 +146,8 @@ onShow(() => {
 </template>
 
 <style lang="scss" scoped>
+@import "@/styles/tokens.scss";
+
 .page {
   min-height: 100vh;
   padding: 32rpx;
