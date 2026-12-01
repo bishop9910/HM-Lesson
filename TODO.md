@@ -256,6 +256,20 @@
   - commit `feat(notify): 录播/资料/通知微信提醒与红点`
   - commit `refactor(recording): 录播练习改为教师任务下发`
 
+- **工作 6 · 班课选人分类 + 教师作业档案（2026-12-01 已记录，未开工）**
+  - **6-A 班课选学生分类**：新建班课 / 班级详情「加成员」的选人弹层增加筛选条——分组（班课/一对一/录播/待转化/访客）、年级、课程标签、关键词搜索；支持「全选当前筛选结果」、已选人数常驻、按班级现有成员去重。复用 `GET /students` 的 `groups/grades/courses/q` 参数，纯前端为主；验收：学员较多时能按「高三 + 班课」快速筛出并一次全选。
+    - commit `feat(classes): 班课选学员支持分组/年级/课程筛选`
+  - **6-B 教师端作业档案**（两个视角，同一份数据）：
+    1. **按任务看全班**：任务 → 学员 × 作业矩阵，列出每人提交状态、分数、提交时间、是否逾期；可按分数/提交时间排序，点某个学员进入其作业档案。入口：任务详情「作业档案」+ 工作台磁贴。
+    2. **按学员看历史**：某学员全部作业时间线（任务名、课程类型、分数、状态、截止/提交时间），可勾选任意 2–N 次作业对比——分数差、提交文字 diff（复用 `src/utils/text-diff.ts`）、提交图片并排；后续可加趋势。入口：学员详情「作业档案」Tab 或独立页。
+    - 后端建议接口（staff 可读，assistant 只读）：
+      - `GET /api/v1/tasks/{id}/gradebook` → `{task, rows:[{student_id,student_name,grade,assignment_id,status,score,submitted_at,reviewed_at,is_late}], stats}`
+      - `GET /api/v1/students/{id}/homework-archive` → `{items:[{task_id,title,course_type,assignment_id,status,score,due_at,submitted_at,submission_id}], stats}`
+      - 多次对比直接用现有 assignment 详情里的 `history`（已含各版本 text/图片），不新增表；暂不需要迁移。
+    - 页面：`pkg-teacher/pages/gradebook/index.vue`（任务视角）、`pkg-teacher/pages/student/homework.vue` 或学员详情内 Tab（学员视角）；工作台加「作业档案」入口。
+    - 不做（本期）：排名、成绩分布图、导出；需要时另开。
+    - commit `feat(teacher): 教师作业档案与多次作业对比`
+
 每次提交前：`go build ./...`、`go vet ./...`、`go test ./...`、`gofmt -l .`、`vue-tsc --noEmit`；只本地 commit，不 push。
 
 ---
