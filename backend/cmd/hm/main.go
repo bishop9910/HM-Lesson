@@ -95,6 +95,7 @@ func main() {
 	router.PATCH("/api/v1/students/{id}/observations/{oid}", authSrv.UpdateObservation)
 	router.DELETE("/api/v1/students/{id}/observations/{oid}", authSrv.DeleteObservation)
 	router.GET("/api/v1/students/{id}/homework-summary", authSrv.HomeworkSummary)
+	router.GET("/api/v1/students/{id}/homework-archive", authSrv.StudentHomeworkArchive)
 	router.GET("/api/v1/guardians/pending", authSrv.PendingGuardians)
 	router.GET("/api/v1/guardians", authSrv.ListGuardians)
 	router.POST("/api/v1/guardians/{id}/approve", authSrv.ApproveGuardian)

@@ -312,6 +312,7 @@ backend/
 - **录播提交**：`GET /api/v1/recording-submissions`（教师，可按 `status/student_id` 过滤）、`PATCH /api/v1/recording-submissions/{id}/review`；家长 `GET/POST /api/v1/portal/recording-submissions`。家长提交必须经 `student_guardians` + active 校验；`file_ids ≤9`；`reviewed/returned`，`returned` 必须填 `feedback`，`score 0–100`。
 - **学情时间线**：`GET/POST /api/v1/students/{id}/observations`、`PATCH/DELETE .../{oid}`；staff 可见全部，家长只可见 `visible_to_guardian=1`（`scope=guardian`）。`category ∈ study/homework/communication/other`，`content ≤2000`。
 - **作业汇总**：`GET /api/v1/students/{id}/homework-summary` 实时聚合 task_assignments + tasks（total/submitted/reviewed/pending/overdue + 最近 20 条，含 `is_late`）；不建汇总表。
+- **教师作业档案**：`GET /api/v1/students/{id}/homework-archive`（staff）返回该学员全部 assignment（最多 200 条，按截止/创建倒序，含 `history` 历次提交）；全班视角复用 `GET /api/v1/tasks/{id}`，不新增 gradebook 接口；无新增表。
 - **资料 audience**：`GET/PUT /api/v1/materials/{id}/audiences`（GET staff，PUT owner；≤50 条）。类型 `group/course/grade/student`；有 audience 时门户按 OR 命中，无 audience 回退 `material_visibility` 矩阵；家长侧仍先校验有效绑定。
 - **任务筛选**：`GET /api/v1/tasks` 支持 `from/to/course_type/grade`；时间用 `COALESCE(due_at, created_at)`；`grade` 命中 `task_grades`；创建任务接受 `course_type`（class/one_on_one）与 `grades`，发布时按受众学员当前年级写 `task_grades`。
 - **时段详情**：`GET /api/v1/slots` 的 DTO 增加 `student_id/grade/guardian_name/attendance/consumed_at`；周视图仍复用 `from/to`，不做拖拽排课。

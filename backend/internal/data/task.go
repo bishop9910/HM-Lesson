@@ -345,6 +345,38 @@ FROM task_assignments a
 JOIN tasks t ON t.id=a.task_id
 JOIN students s ON s.id=a.student_id`
 
+func (r *TaskRepo) ListAssignmentsByStudent(ctx context.Context, studentID string) ([]biz.TaskAssignment, error) {
+	rows, err := r.db.WithContext(ctx).Raw(assignmentSelect+
+		" WHERE a.student_id=? ORDER BY COALESCE(t.due_at,t.created_at) DESC LIMIT 200", studentID).Rows()
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]biz.TaskAssignment, 0)
+	for rows.Next() {
+		a, err := scanAssignment(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		subs, err := r.submissionsByAssignment(ctx, out[i].ID)
+		if err != nil {
+			return nil, err
+		}
+		out[i].History = subs
+		if len(subs) > 0 {
+			latest := subs[len(subs)-1]
+			out[i].Submission = &latest
+		}
+	}
+	return out, nil
+}
+
 func (r *TaskRepo) ListAssignments(ctx context.Context, taskID string) ([]biz.TaskAssignment, error) {
 	rows, err := r.db.WithContext(ctx).Raw(assignmentSelect+" WHERE a.task_id=? ORDER BY s.name", taskID).Rows()
 	if err != nil {

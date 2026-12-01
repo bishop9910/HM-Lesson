@@ -108,8 +108,7 @@ async function load(): Promise<void> {
   }
 }
 
-function openReview(a: Assignment): void {
-  active.value = a;
+function openReview(a: Assignment): void {  active.value = a;
   score.value = a.score === undefined ? "" : String(a.score);
   comment.value = a.comment || "";
   returnReason.value = "";
@@ -236,7 +235,9 @@ async function deleteSubmissions(a: Assignment): Promise<void> {
   }
 }
 
-const submittedList = computed(() => assignments.value.filter((a) => a.status === "submitted"));
+function goArchive(): void {
+  uni.navigateTo({ url: `/pkg-teacher/pages/archive/index?task_id=${id.value}` });
+}
 
 onLoad((options) => {
   id.value = (options?.id as string) || "";
@@ -280,7 +281,7 @@ onLoad((options) => {
 
       <view class="section-head">
         <text>学员提交（{{ assignments.length }}）</text>
-        <text class="sub">待批 {{ submittedList.length }}</text>
+        <text class="sub" @tap="goArchive">作业档案 ›</text>
       </view>
 
       <view v-for="a in assignments" :key="a.id" class="card assignment">

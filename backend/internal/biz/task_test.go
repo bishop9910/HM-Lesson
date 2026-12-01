@@ -50,6 +50,10 @@ func (f *fakeTaskRepo) ListAssignments(context.Context, string) ([]TaskAssignmen
 	return f.assignments, nil
 }
 
+func (f *fakeTaskRepo) ListAssignmentsByStudent(context.Context, string) ([]TaskAssignment, error) {
+	return f.assignments, nil
+}
+
 func (f *fakeTaskRepo) ReviewQueue(context.Context, int) ([]TaskAssignment, error) {
 	return nil, nil
 }

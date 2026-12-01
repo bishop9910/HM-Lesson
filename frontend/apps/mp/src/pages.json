@@ -135,6 +135,10 @@
           "style": { "navigationBarTitleText": "录播练习批阅" }
         },
         {
+          "path": "pages/archive/index",
+          "style": { "navigationBarTitleText": "作业档案" }
+        },
+        {
           "path": "pages/schedule/index",
           "style": { "navigationBarTitleText": "排课表" }
         },

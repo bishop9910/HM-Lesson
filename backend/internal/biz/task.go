@@ -133,6 +133,7 @@ type TaskRepo interface {
 	DeleteTask(ctx context.Context, id string) error
 	PublishTask(ctx context.Context, taskID string, studentIDs []string) (int, error)
 	ListAssignments(ctx context.Context, taskID string) ([]TaskAssignment, error)
+	ListAssignmentsByStudent(ctx context.Context, studentID string) ([]TaskAssignment, error)
 	ReviewQueue(ctx context.Context, limit int) ([]TaskAssignment, error)
 	ReviewAssignment(ctx context.Context, assignmentID, reviewerID string, score *float64, comment, returnReason string, reviewFileIDs []string) error
 	// DeleteSubmissions 删除某份作业的全部提交，并把 assignment 恢复为待提交。
@@ -271,6 +272,14 @@ func (u *TaskUsecase) DeleteSubmissions(ctx context.Context, assignmentID string
 		return ErrInvalidTask
 	}
 	return u.repo.DeleteSubmissions(ctx, assignmentID)
+}
+
+// StudentArchive 返回某个学员的全部作业（含历次提交），用于教师作业档案。
+func (u *TaskUsecase) StudentArchive(ctx context.Context, studentID string) ([]TaskAssignment, error) {
+	if strings.TrimSpace(studentID) == "" {
+		return nil, ErrInvalidTask
+	}
+	return u.repo.ListAssignmentsByStudent(ctx, studentID)
 }
 
 func (u *TaskUsecase) Detail(ctx context.Context, id string) (*TaskDetail, error) {

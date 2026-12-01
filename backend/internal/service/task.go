@@ -321,6 +321,22 @@ func (s *Server) PortalTask(ctx khttp.Context) error {
 	return ctx.JSON(http.StatusOK, map[string]any{"assignment": toAssignmentDTO(*a)})
 }
 
+// StudentHomeworkArchive 返回某学员的全部作业与历次提交，用于教师作业档案。
+func (s *Server) StudentHomeworkArchive(ctx khttp.Context) error {
+	if _, err := s.requireStaff(ctx, false); err != nil {
+		return err
+	}
+	items, err := s.tasks.StudentArchive(ctx, ctx.Vars().Get("id"))
+	if err != nil {
+		return mapTaskError(ctx, err)
+	}
+	out := make([]assignmentDTO, 0, len(items))
+	for _, a := range items {
+		out = append(out, toAssignmentDTO(a))
+	}
+	return ctx.JSON(http.StatusOK, map[string]any{"items": out})
+}
+
 func (s *Server) PortalArchive(ctx khttp.Context) error {
 	gid, err := s.requireGuardian(ctx)
 	if err != nil {
