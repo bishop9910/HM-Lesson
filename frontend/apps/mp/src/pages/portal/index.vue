@@ -422,22 +422,31 @@ function goNotices(): void {
 
 .quick-grid {
   flex-wrap: wrap;
+  justify-content: space-between;
 }
 
 .quick-grid button {
-  flex: 0 0 calc(50% - 8rpx);
-  min-width: 0;
+  flex: 0 0 48%;
+  width: 48%;
+  box-sizing: border-box;
+}
+
+.quick-grid .ghost {
+  margin-top: 0;
+  margin-bottom: 16rpx;
 }
 
 .quick-cell {
   position: relative;
-  flex: 0 0 calc(50% - 8rpx);
+  flex: 0 0 48%;
+  width: 48%;
   display: flex;
 }
 
 .quick-cell button {
   flex: 1;
   width: 100%;
+  margin: 0;
 }
 
 .quick-dot {
