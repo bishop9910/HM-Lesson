@@ -44,7 +44,47 @@ interface StudentItem {
   name: string;
   grade: string;
   group_code: string;
+  course_tags?: string[];
 }
+
+const groupOptions = [
+  { value: "", label: "全部分组" },
+  { value: "class_active", label: "班课" },
+  { value: "one_on_one", label: "一对一" },
+  { value: "intent", label: "待转化" },
+  { value: "visitor", label: "访客" },
+];
+const gradeOptions = [
+  { value: "", label: "全部年级" },
+  { value: "c1", label: "初一" },
+  { value: "c2", label: "初二" },
+  { value: "c3", label: "初三" },
+  { value: "g1", label: "高一" },
+  { value: "g2", label: "高二" },
+  { value: "g3", label: "高三" },
+  { value: "other", label: "其他" },
+];
+const courseOptions = [
+  { value: "", label: "全部课程" },
+  { value: "class", label: "班课" },
+  { value: "one_on_one", label: "一对一" },
+  { value: "recording", label: "录播" },
+];
+const groupLabels: Record<string, string> = {
+  class_active: "班课",
+  one_on_one: "一对一",
+  intent: "待转化",
+  visitor: "访客",
+};
+const gradeLabels: Record<string, string> = {
+  c1: "初一",
+  c2: "初二",
+  c3: "初三",
+  g1: "高一",
+  g2: "高二",
+  g3: "高三",
+  other: "其他",
+};
 
 interface Detail {
   class: ClassItem;
@@ -56,6 +96,21 @@ const loading = ref(true);
 const error = ref("");
 const classes = ref<ClassItem[]>([]);
 const students = ref<StudentItem[]>([]);
+const studentGroup = ref("");
+const studentGrade = ref("");
+const studentCourse = ref("");
+const studentQuery = ref("");
+
+const filteredStudents = computed(() => {
+  const q = studentQuery.value.trim().toLowerCase();
+  return students.value.filter((s) => {
+    if (studentGroup.value && s.group_code !== studentGroup.value) return false;
+    if (studentGrade.value && s.grade !== studentGrade.value) return false;
+    if (studentCourse.value && !(s.course_tags ?? []).includes(studentCourse.value)) return false;
+    if (q && !s.name.toLowerCase().includes(q)) return false;
+    return true;
+  });
+});
 
 const detail = ref<Detail | null>(null);
 const detailBusy = ref(false);
@@ -182,6 +237,22 @@ function toggleCreatePick(id: string): void {
   else createPicked.value.push(id);
 }
 
+function selectAllCreate(): void {
+  const ids = filteredStudents.value.map((s) => s.id);
+  const allPicked = ids.length > 0 && ids.every((id) => createPicked.value.includes(id));
+  if (allPicked) {
+    createPicked.value = createPicked.value.filter((id) => !ids.includes(id));
+  } else {
+    createPicked.value = Array.from(new Set([...createPicked.value, ...ids]));
+  }
+}
+
+function studentLabel(s: StudentItem): string {
+  const parts = [gradeLabels[s.grade] ?? s.grade, groupLabels[s.group_code] ?? s.group_code];
+  if (s.course_tags?.length) parts.push(s.course_tags.map((c) => courseOptions.find((o) => o.value === c)?.label ?? c).join("/"));
+  return parts.filter(Boolean).join(" · ");
+}
+
 function openPick(): void {
   void loadStudents();
   myPick.value = activeMembers.value.map((m) => m.student_id);
@@ -194,6 +265,16 @@ function togglePick(id: string): void {
   const index = pickedStudents.value.indexOf(id);
   if (index >= 0) pickedStudents.value.splice(index, 1);
   else pickedStudents.value.push(id);
+}
+
+function selectAllPick(): void {
+  const ids = filteredStudents.value.filter((s) => !myPick.value.includes(s.id)).map((s) => s.id);
+  const allPicked = ids.length > 0 && ids.every((id) => pickedStudents.value.includes(id));
+  if (allPicked) {
+    pickedStudents.value = pickedStudents.value.filter((id) => !ids.includes(id));
+  } else {
+    pickedStudents.value = Array.from(new Set([...pickedStudents.value, ...ids]));
+  }
 }
 
 async function confirmPick(): Promise<void> {
@@ -354,16 +435,30 @@ onShow(() => {
           <view class="input">{{ form.end_date || "结束日期（可选）" }}</view>
         </picker>
         <input v-model="form.schedule_note" class="input" placeholder="上课节奏，如 每周六 9:00" maxlength="255" />
+        <view class="filter-box">
+          <input v-model="studentQuery" class="input filter-search" placeholder="搜索学员姓名" maxlength="32" />
+          <view class="filter-row">
+            <picker :range="groupOptions" range-key="label" @change="studentGroup = groupOptions[Number($event.detail.value)].value">
+              <view class="chip">{{ groupOptions.find((o) => o.value === studentGroup)?.label }}</view>
+            </picker>
+            <picker :range="gradeOptions" range-key="label" @change="studentGrade = gradeOptions[Number($event.detail.value)].value">
+              <view class="chip">{{ gradeOptions.find((o) => o.value === studentGrade)?.label }}</view>
+            </picker>
+            <picker :range="courseOptions" range-key="label" @change="studentCourse = courseOptions[Number($event.detail.value)].value">
+              <view class="chip">{{ courseOptions.find((o) => o.value === studentCourse)?.label }}</view>
+            </picker>
+          </view>
+        </view>
         <view class="pick-head">
           <text>班级成员（{{ createPicked.length }}）</text>
-          <text class="link" @tap="createPicked = createPicked.length === students.length ? [] : students.map((s) => s.id)">全选/取消</text>
+          <text class="link" @tap="selectAllCreate">全选当前筛选</text>
         </view>
         <scroll-view scroll-y class="pick-list">
-          <view v-for="s in students" :key="s.id" class="pick-row" :class="{ on: createPicked.includes(s.id) }" @tap="toggleCreatePick(s.id)">
+          <view v-for="s in filteredStudents" :key="s.id" class="pick-row" :class="{ on: createPicked.includes(s.id) }" @tap="toggleCreatePick(s.id)">
             <text>{{ s.name }}</text>
-            <text class="pick-sub">{{ s.grade || s.group_code }}</text>
+            <text class="pick-sub">{{ studentLabel(s) }}</text>
           </view>
-          <view v-if="students.length === 0" class="hint small">暂无在读学员，可先创建班级再加人。</view>
+          <view v-if="filteredStudents.length === 0" class="hint small">没有匹配的学员。</view>
         </scroll-view>
         <view class="btn primary" :class="{ disabled: busy }" @tap="createClass">{{ busy ? "保存中…" : "保存" }}</view>
       </view>
@@ -416,11 +511,32 @@ onShow(() => {
       <view class="sheet tall" @tap.stop>
         <text class="sheet-title">加入学员</text>
         <text class="hint small">已在班级里的学员不可重复选择</text>
-        <view v-for="student in students" :key="student.id" class="line" @tap="togglePick(student.id)">
-          <text class="line-main" :class="{ dim: myPick.includes(student.id) }">{{ student.name }}</text>
-          <text class="line-sub">{{ student.grade }}</text>
-          <text class="check" :class="{ on: pickedStudents.includes(student.id) }">✓</text>
+        <view class="filter-box">
+          <input v-model="studentQuery" class="input filter-search" placeholder="搜索学员姓名" maxlength="32" />
+          <view class="filter-row">
+            <picker :range="groupOptions" range-key="label" @change="studentGroup = groupOptions[Number($event.detail.value)].value">
+              <view class="chip">{{ groupOptions.find((o) => o.value === studentGroup)?.label }}</view>
+            </picker>
+            <picker :range="gradeOptions" range-key="label" @change="studentGrade = gradeOptions[Number($event.detail.value)].value">
+              <view class="chip">{{ gradeOptions.find((o) => o.value === studentGrade)?.label }}</view>
+            </picker>
+            <picker :range="courseOptions" range-key="label" @change="studentCourse = courseOptions[Number($event.detail.value)].value">
+              <view class="chip">{{ courseOptions.find((o) => o.value === studentCourse)?.label }}</view>
+            </picker>
+          </view>
         </view>
+        <view class="pick-head">
+          <text>可选 {{ filteredStudents.filter((s) => !myPick.includes(s.id)).length }} 人</text>
+          <text class="link" @tap="selectAllPick">全选当前筛选</text>
+        </view>
+        <scroll-view scroll-y class="pick-list">
+          <view v-for="student in filteredStudents" :key="student.id" class="line" @tap="togglePick(student.id)">
+            <text class="line-main" :class="{ dim: myPick.includes(student.id) }">{{ student.name }}</text>
+            <text class="line-sub">{{ studentLabel(student) }}</text>
+            <text class="check" :class="{ on: pickedStudents.includes(student.id) }">✓</text>
+          </view>
+          <view v-if="filteredStudents.length === 0" class="hint small">没有匹配的学员。</view>
+        </scroll-view>
         <view class="btn primary" :class="{ disabled: addBusy }" @tap="confirmPick">
           {{ addBusy ? "加入中…" : `加入 ${pickedStudents.length} 人` }}
         </view>
@@ -707,6 +823,34 @@ onShow(() => {
   margin-right: 18rpx;
   font-size: 24rpx;
   color: $hm-primary-strong;
+}
+
+.filter-box {
+  margin: 10rpx 0 4rpx;
+}
+
+.filter-search {
+  height: 72rpx;
+  margin-bottom: 10rpx;
+}
+
+.filter-row {
+  display: flex;
+  gap: 10rpx;
+}
+
+.filter-row picker {
+  flex: 1;
+}
+
+.chip {
+  padding: 10rpx 0;
+  border: 1rpx solid $hm-border;
+  border-radius: 10rpx;
+  background: $hm-surface;
+  color: $hm-ink;
+  font-size: 22rpx;
+  text-align: center;
 }
 
 .pick-head {
