@@ -83,6 +83,9 @@ var validCourses = map[string]bool{CourseClass: true, CourseOneOnOne: true, Cour
 // IsValidCourse 校验课程标签。
 func IsValidCourse(s string) bool { return validCourses[s] }
 
+// IsValidTaskCourse 任务只承接班课/一对一；录播课是学生自主提交，不走任务（ADR-043）。
+func IsValidTaskCourse(s string) bool { return s == CourseClass || s == CourseOneOnOne }
+
 // CourseGroupCode 把课程标签映射到主分组；recording 没有主分组。
 func CourseGroupCode(course string) string {
 	switch course {

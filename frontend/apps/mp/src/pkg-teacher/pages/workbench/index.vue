@@ -91,7 +91,7 @@ const actions = computed<ActionItem[]>(() => {
     },
     { key: "students", title: "学员档案", desc: "分组、跟进、回访", icon: "学" },
     { key: "materials", title: "资料库", desc: "讲义、真题、分组可见", icon: "料" },
-    { key: "recording", title: "录播练习", desc: "待批阅的练习", icon: "播" },
+    { key: "recording", title: "录播反馈", desc: "学生练习/笔记逐次反馈", icon: "播" },
     { key: "archive", title: "作业档案", desc: "全班成绩、单生历史对比", icon: "档" },
     { key: "schedule", title: "排课表", desc: "周课表、点名、课堂记录", icon: "排" },
     { key: "classes", title: "班课", desc: "班级、成员、出勤", icon: "班" },

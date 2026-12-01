@@ -363,7 +363,7 @@ function goNotices(): void {
       </view>
       <view class="quick quick-grid">
         <button class="ghost" @click="goMaterials">学习资料</button>
-        <button class="ghost" @click="goRecording">录播练习</button>
+        <button class="ghost" @click="goRecording">录播提交</button>
         <view class="quick-cell">
           <button class="ghost" @click="goNotices">消息中心</button>
           <text v-if="unreadNotices" class="quick-dot">{{ unreadNotices > 99 ? "99+" : unreadNotices }}</text>

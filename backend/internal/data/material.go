@@ -423,7 +423,7 @@ func (r *materialRepo) SetAudiences(ctx context.Context, materialID string, audi
 }
 
 // portalMaterialSelect 只保留「已发布 + 该家长某个在读学员可见」的资料：
-// 配了 material_audiences 的资料按 audience OR 命中（group/course/grade/student）；
+// 配了 material_audiences 的资料按「同类型 OR、跨类型 AND」命中（group/course/grade/student）；
 // 未配的按分类矩阵 material_visibility 回退，保持旧行为。
 const portalMaterialSelect = `
 SELECT m.id, m.category_id, m.title, m.description, COALESCE(m.grade,'') AS grade,
@@ -441,17 +441,17 @@ WHERE m.status = 'published'
     WHERE sg.guardian_id = ?
       AND (
         CASE WHEN EXISTS (SELECT 1 FROM material_audiences a WHERE a.material_id = m.id) THEN
-          EXISTS (
-            SELECT 1 FROM material_audiences a
-            WHERE a.material_id = m.id AND (
-              (a.audience_type = 'group' AND a.audience_value = s.group_code)
-              OR (a.audience_type = 'grade' AND a.audience_value = s.grade)
-              OR (a.audience_type = 'student' AND a.audience_value = s.id)
-              OR (a.audience_type = 'course' AND EXISTS (
-                SELECT 1 FROM student_tags st
-                WHERE st.student_id = s.id AND st.dimension = 'course' AND st.value = a.audience_value))
-            )
-          )
+          (SELECT COUNT(DISTINCT a0.audience_type) FROM material_audiences a0 WHERE a0.material_id = m.id)
+          =
+          (SELECT COUNT(DISTINCT a.audience_type) FROM material_audiences a
+           WHERE a.material_id = m.id AND (
+             (a.audience_type = 'group' AND a.audience_value = s.group_code)
+             OR (a.audience_type = 'grade' AND a.audience_value = s.grade)
+             OR (a.audience_type = 'student' AND a.audience_value = s.id)
+             OR (a.audience_type = 'course' AND EXISTS (
+               SELECT 1 FROM student_tags st
+               WHERE st.student_id = s.id AND st.dimension = 'course' AND st.value = a.audience_value))
+           ))
         ELSE
           EXISTS (SELECT 1 FROM material_visibility v2
                   WHERE v2.category_id = m.category_id AND v2.visible = 1 AND v2.group_code = s.group_code)

@@ -134,7 +134,7 @@
 
 - 录播练习现在可以布置：`tasks.course_type=recording`，发布按 `course_tags` 含 recording 的学员下发；教师任务页已加「录播练习」并自动筛选/勾选录播学员（工作 4，`cad1573`）。
 - 通知：`notifications.guardian_id NOT NULL`，教师维度未建；录播反馈、资料下发、老师通知均无微信投递；家长/教师端无红点。
-- 新增微信模板建议：`recording_reviewed`（学员/练习/反馈，不用 number 分数）、`material_published`（资料名/时间）、`notice_published`（标题/时间/内容）；录播练习发布**直接复用现有 `task_published` 模板与 ID**（`qV_nVYIcFpaTP71yWyu-6JvxPEhioIGjm2Ma8ULBP7w`），不新增模板、不改环境变量；其余模板待用户申请审核通过后再接。
+- ~~新增微信模板建议：`recording_reviewed`、`material_published`、`notice_published`~~ **2026-12-01 已砍**：三个模板未审核通过，不再申请；提醒只做小程序内站内通知 + 红点 + 弹窗，`HM_WX_SUBSCRIBE_TEMPLATES` 不扩展。已有 `task_published`/`task_reviewed`/`task_returned` 投递代码保留，未配置时自动 no-op。
 - 计划 6 次工作 / 7 次提交（工作 5 拆两个 commit：通知红点 + 录播重构）；新增工作 4（录播练习）与工作 5（通知、红点、录播重构）；细节与模板申请表见 TODO `P0.7-c`。
 - 工作 5 追加**教师删除权**：通知（含已回执，级联 `notice_receipts`）、任务（含已发布/已结束，级联 `task_assignments`/`submissions`/相关通知）、单份作业提交均可由老师删除；二次确认 + 审计，家长端同步消失。
 - 教师删除权已落地（2026-11-30，未提交）：`DELETE /api/v1/assignments/{id}/submissions`；任务删除任意状态；通知删除任意状态并级联回执/站内提醒；小程序通知页删除常显、任务批量删除放开全部状态、任务详情每份提交加「删除提交」。
@@ -166,6 +166,14 @@
   - 入口：工作台「作业档案」磁贴、任务详情「作业档案 ›」。
 - 计划 2 个 commit：`feat(classes): 班课选学员支持分组/年级/课程筛选`、`feat(teacher): 教师作业档案与多次作业对比`。
 - 验证：`go build/vet/test`、`gofmt`、`vue-tsc`、`pnpm build:mp-weixin` 通过。
+
+### 0.9 2026-12-01 甲方第四轮反馈（工作 7，已修）
+
+- **资料库**：年级筛选缺初一/初二/初三 → 已补 `c1–c3`；可见范围改为「同维度 OR、跨维度 AND」→ `portalMaterialSelect` 已改（待发布验证）；资料归档后家长门户「可看资料」计数未清零 → **已修**，`/portal/home` 的计数与最新资料改为复用 `portalMaterialSelect`，与列表口径一致。
+- **作业档案**：点学员某次作业只能看到状态 → 档案页已加「查看」提交详情（版本切换/文字/图片/分数）。
+- **录播课回退（已实现，ADR-043）**：录播学生不由老师布置作业，改为学生自主提交、可多次、老师逐次反馈。已移除任务体系 `recording` 课型（`IsValidTaskCourse` 只允许 class/one_on_one，教师端新建/筛选/自动选人下线），恢复 `recording_submissions` 四条写路由与家长/教师两页；`recording_submissions` 表与旧数据保留，不回填任务链路。ADR-040 废止，ADR-043 记录回退。
+- 已安装 `wechatide-skill` 0.3.11（`C:\Users\bisho\.dsh\skills\wechatide-skill`），并用微信开发者工具实际打开 `frontend/apps/mp/dist/build/mp-weixin` 走查；登录 owner 账号后确认资料页/工作台可正常渲染，`pnpm build:mp-weixin` 通过。
+- **订阅策略（2026-12-01 用户确认）**：三个新模板（录播反馈/资料下发/老师通知）未审核通过，全部砍掉；后续提醒只做小程序内站内通知 + 红点 + 弹窗，不再申请新模板（ADR-042）。
 
 ---
 

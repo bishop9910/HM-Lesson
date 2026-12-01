@@ -51,7 +51,6 @@ const statusLabels: Record<string, string> = {
 const courseLabels: Record<string, string> = {
   class: "班课",
   one_on_one: "一对一",
-  recording: "录播练习",
 };
 const gradeLabels: Record<string, string> = {
   c1: "初一",
@@ -101,19 +100,12 @@ const type = ref("homework");
 const createCourse = ref("class");
 const dueDate = ref(defaultDate());
 const dueTime = ref("20:00");
-const COURSE_KEYS = ["class", "one_on_one", "recording"] as const;
-const pickableStudents = computed(() =>
-  createCourse.value === "recording"
-    ? students.value.filter((s) => (s.course_tags ?? []).includes("recording"))
-    : students.value,
-);
+const COURSE_KEYS = ["class", "one_on_one"] as const;
+const pickableStudents = computed(() => students.value);
 
 function onCourseChange(e: { detail: { value: number } }): void {
   createCourse.value = COURSE_KEYS[Number(e.detail.value)] ?? "class";
   selected.value = [];
-  if (createCourse.value === "recording") {
-    selected.value = pickableStudents.value.map((s) => s.id);
-  }
 }
 
 function defaultDate(): string {
@@ -394,7 +386,6 @@ onShow(load);
       <view class="chip" :class="{ on: !courseType }" @tap="courseType = ''; load()">全部课程</view>
       <view class="chip" :class="{ on: courseType === 'class' }" @tap="courseType = 'class'; load()">班课</view>
       <view class="chip" :class="{ on: courseType === 'one_on_one' }" @tap="courseType = 'one_on_one'; load()">一对一</view>
-      <view class="chip" :class="{ on: courseType === 'recording' }" @tap="courseType = 'recording'; load()">录播练习</view>
     </view>
 
     <view class="filter-bar">
@@ -481,7 +472,7 @@ onShow(load);
           </view>
         </view>
         <view class="field-row">
-          <picker :range="['班课', '一对一', '录播练习']" @change="onCourseChange">
+          <picker :range="['班课', '一对一']" @change="onCourseChange">
             <view class="picker">课程类型：{{ courseLabels[createCourse] }}</view>
           </picker>
         </view>
@@ -507,7 +498,7 @@ onShow(load);
             <text class="grade">{{ gradeLabels[s.grade] || s.grade }} · {{ s.group_code }}</text>
           </view>
           <view v-if="pickableStudents.length === 0" class="hint">
-            {{ createCourse === "recording" ? "还没有录播课学员，请先在学员档案勾选「录播课」。" : "暂无在读学员，请先添加学员。" }}
+            {{ "暂无在读学员，请先添加学员。" }}
           </view>
         </scroll-view>
 

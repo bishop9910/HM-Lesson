@@ -71,6 +71,25 @@ const studentName = ref("");
 const archive = ref<Assignment[]>([]);
 const picked = ref<string[]>([]);
 
+const detail = ref<Assignment | null>(null);
+const detailVersion = ref(0);
+const detailSubmission = computed<Submission | null>(() => {
+  const item = detail.value;
+  if (!item) return null;
+  const history = item.history ?? [];
+  return history[detailVersion.value] ?? item.submission ?? null;
+});
+
+function openDetail(a: Assignment) {
+  detail.value = a;
+  const history = a.history ?? [];
+  detailVersion.value = Math.max(0, history.length - 1);
+}
+
+function closeDetail() {
+  detail.value = null;
+}
+
 const sortedRows = computed(() => {
   const list = [...rows.value];
   if (scoreSort.value !== "none") {
@@ -254,7 +273,7 @@ onLoad((options) => {
 
       <view v-if="!selectedTaskId" class="hint">先选一个任务。</view>
       <view v-else-if="rows.length === 0" class="hint">这个任务还没有下发记录。</view>
-      <view v-for="a in sortedRows" :key="a.id" class="row" @tap="openStudentArchive(a.student_id, a.student_name)">
+      <view v-for="a in sortedRows" :key="a.id" class="row" @tap="openDetail(a)">
         <view class="row-top">
           <text class="name">{{ a.student_name || "学员" }}</text>
           <text class="score" :class="{ empty: a.score === undefined }">{{ a.score === undefined ? "未评分" : `${a.score} 分` }}</text>
@@ -264,6 +283,7 @@ onLoad((options) => {
           <text>截止 {{ fmt(a.due_at) }}</text>
           <text v-if="a.submitted_at">提交 {{ fmt(a.submitted_at) }}</text>
           <text v-if="isLate(a)" class="late">逾期</text>
+          <text class="open">查看 ›</text>
         </view>
       </view>
     </template>
@@ -289,6 +309,7 @@ onLoad((options) => {
           <text v-if="a.submitted_at">提交 {{ fmt(a.submitted_at) }}</text>
           <text v-if="isLate(a)" class="late">逾期</text>
           <text class="check" :class="{ on: picked.includes(a.id) }">✓</text>
+          <text class="open" @tap.stop="openDetail(a)">查看</text>
         </view>
       </view>
 
@@ -323,6 +344,49 @@ onLoad((options) => {
         </view>
       </view>
     </template>
+
+    <view v-if="detail" class="mask" @tap="closeDetail">
+      <view class="sheet" @tap.stop>
+        <view class="sheet-head">
+          <text class="sheet-title">{{ detail.task_title }}</text>
+          <text class="sheet-close" @tap="closeDetail">关闭</text>
+        </view>
+        <view class="sheet-meta">
+          <text>{{ detail.student_name }}</text>
+          <text class="badge" :class="detail.status">{{ statusLabel(detail.status) }}</text>
+          <text>{{ detail.score === undefined ? "未评分" : `${detail.score} 分` }}</text>
+        </view>
+        <view v-if="(detail.history?.length ?? 0) > 1" class="versions">
+          <text class="versions-label">提交版本</text>
+          <view
+            v-for="(item, index) in detail.history"
+            :key="item.id"
+            class="version"
+            :class="{ on: detailVersion === index }"
+            @tap="detailVersion = index"
+          >
+            v{{ item.version }}
+          </view>
+        </view>
+        <view v-if="!detailSubmission" class="hint">还没有提交内容。</view>
+        <template v-else>
+          <text class="sheet-time">提交于 {{ fmt(detailSubmission.submitted_at) }}{{ detailSubmission.is_late ? " · 逾期" : "" }}</text>
+          <text v-if="detailSubmission.text" class="sheet-text">{{ detailSubmission.text }}</text>
+          <text v-else class="hint small">没有文字内容。</text>
+          <view v-if="detailSubmission.file_ids.length" class="image-grid">
+            <image
+              v-for="fileID in detailSubmission.file_ids"
+              :key="fileID"
+              :src="fileID"
+              mode="aspectFill"
+              class="thumb"
+              @tap.stop="preview(fileID)"
+            />
+          </view>
+          <text v-else class="hint small">没有图片。</text>
+        </template>
+      </view>
+    </view>
   </view>
 </template>
 
@@ -555,5 +619,82 @@ onLoad((options) => {
 .hint.small {
   padding: 10rpx 0;
   font-size: 22rpx;
+}
+.open {
+  margin-left: auto;
+  color: $hm-primary-strong;
+  font-size: 22rpx;
+}
+.mask {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: flex-end;
+  background: rgba(20, 30, 28, 0.45);
+}
+.sheet {
+  width: 100%;
+  max-height: 78vh;
+  overflow-y: auto;
+  padding: 28rpx 28rpx calc(28rpx + env(safe-area-inset-bottom));
+  border-radius: 24rpx 24rpx 0 0;
+  background: $hm-paper;
+}
+.sheet-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.sheet-title {
+  font-family: $hm-serif;
+  font-size: 34rpx;
+  color: $hm-ink;
+}
+.sheet-close {
+  font-size: 24rpx;
+  color: $hm-muted;
+}
+.sheet-meta {
+  display: flex;
+  gap: 16rpx;
+  margin-top: 12rpx;
+  font-size: 24rpx;
+  color: $hm-muted;
+}
+.versions {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-top: 20rpx;
+}
+.versions-label {
+  font-size: 22rpx;
+  color: $hm-muted;
+}
+.version {
+  padding: 6rpx 18rpx;
+  border-radius: 999rpx;
+  background: $hm-rule;
+  font-size: 22rpx;
+  color: $hm-ink;
+}
+.version.on {
+  background: $hm-primary-strong;
+  color: #fff;
+}
+.sheet-time {
+  display: block;
+  margin-top: 20rpx;
+  font-size: 22rpx;
+  color: $hm-muted;
+}
+.sheet-text {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 26rpx;
+  line-height: 1.7;
+  color: $hm-ink;
+  white-space: pre-wrap;
 }
 </style>

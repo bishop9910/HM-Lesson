@@ -209,20 +209,27 @@
 待做（按优先级）
 - [x] N1 **教师布置录播练习**（工作 4 已完成）：`tasks.course_type` 支持 `recording`；教师端新建任务可选「录播练习」并自动筛选/勾选 `course_tags` 含 recording 的学员；家长「我的任务」显示「录播练习」标识；复用 `task_assignments/submissions` 与现有批阅
 - [x] N2 录播练习发布 → 家长订阅消息：直接复用现有 `task_published` 模板与 ID（`qV_nVYIcFpaTP71yWyu-6JvxPEhioIGjm2Ma8ULBP7w`，`thing6` 练习名、`time4` 截止），发布走同一投递
-- [ ] N3 录播练习/作业反馈 → 家长订阅消息（复用 `task_reviewed`/`task_returned` 即可；如甲方要单独文案再申请 `recording_reviewed`，不要 number 分数字段）
-- [ ] N4 家长提交录播练习 → 教师站内红点（教师无微信 openid，只能站内；`notifications` 加 `staff_id` 维度）
-- [ ] N5 资料下发 → 家长订阅消息（新模板 `material_published`）
-- [ ] N6 老师发通知 → 家长订阅消息（新模板 `notice_published`）
+- [x] N3 录播练习/作业反馈 → **仅站内**：不再申请 `recording_reviewed`，反馈/打回写通知，家长门户弹窗 + 消息中心未读；复用现有 `task_reviewed`/`task_returned` 仅在已授权时使用
+- [x] N4 家长提交录播练习 → 教师站内红点：`staff_notifications`（`000018`）+ 工作台/消息页未读
+- [x] N5 资料下发 → **仅站内**：放弃新模板 `material_published`，发布时写家长 `notifications`，门户弹窗 + 消息中心
+- [x] N6 老师发通知 → **仅站内**：放弃新模板 `notice_published`，通知发布/回执继续走站内消息与红点
 - [x] N7 红点：家长端消息中心红点已随未读通知显示（2026-11-30）；教师站内通知表 `staff_notifications`（`000018`）已建，学员提交作业/提交预约申请会写一条给任务创建人或时段老师；教师端「消息中心」页与工作台未读角标已完成
-- [ ] N8 新模板申请说明 + `HM_WX_SUBSCRIBE_TEMPLATES` 扩展
+- [x] N8 ~~新模板申请说明 + `HM_WX_SUBSCRIBE_TEMPLATES` 扩展~~ **已砍（2026-12-01，用户明确）**：三个新模板（录播反馈/资料下发/老师通知）未审核通过，不再申请；所有提醒只做小程序内站内通知 + 红点 + 弹窗，不依赖微信订阅消息。
+
+### 通知策略变更（2026-12-01，用户确认）
+
+- **砍掉** `recording_reviewed`、`material_published`、`notice_published` 三个待申请模板，`HM_WX_SUBSCRIBE_TEMPLATES` 不再扩展。
+- 站内提醒为唯一交付口径：家长 `notifications`（门户弹窗 + 消息中心未读）、教师 `staff_notifications`（工作台/消息页未读）。
+- 已有 `task_published`/`task_reviewed`/`task_returned` 的投递代码保留；模板未配置/未通过时自动 no-op，不影响站内提醒。
+- 原「微信模板申请（条目：类型）」表作废，保留作历史记录：
 - [x] N9 **教师删除权**：通知（含已有回执，级联删 `notice_receipts`）、任务（含已发布/已结束，级联删 `task_assignments`/`submissions`/相关通知）、单份作业提交都可被老师删除；二次确认 + 审计，家长端同步消失（提交 `feat(teacher): 通知/任务/提交删除权`）
-- [x] N10 **录播提交流重构（工作 5，用户 2026-11-30 明确）**：录播提交不是学生自发上传，而是**老师先发布录播练习任务**，学生再在任务下提交。已按下面方案重构（旧表待清理）：
-  - [x] 后端：`tasks.course_type` 允许 `recording`；发布按 `course_tags` 含 recording 下发（也允许老师手动选）；提交/批阅复用 `task_assignments`/`submissions`（`file_ids` 已支持图片）。
-  - [x] 教师端：「录播练习」页改为读取 `GET /reviews` 中 `course_type=recording` 的待批阅队列，进入任务详情批阅；工作台入口文案同步。
-  - [x] 家长端：「录播提交」改为「录播练习」任务列表 + 任务详情提交，不再直接 POST `/portal/recording-submissions`。
-  - [x] 旧链路降级：删除 `POST /portal/recording-submissions`、`PATCH/DELETE /recording-submissions/{id}`、`DELETE /portal/recording-submissions/{id}` 路由，保留两个 GET 只读；`recording_submissions` 表待确认无数据后迁移删除。
-  - 文档：新增 ADR-040「录播练习纳入任务体系」，修订 ADR-033/Q33「录播不建任务」为“录播服务期独立；录播练习走任务”。
-  - 理由：复用发布/下发/截止/重交/批阅/打回/通知/删除全套能力，避免两套状态机与两套通知；旧方案只适合“学生自主上传”，与甲方“老师布置”不符。
+- [x] ~~N10 录播提交流重构~~ **已废止（2026-12-01，ADR-043 回退）**：甲方明确录播学生不由老师布置作业，改为学生自主多次提交、老师逐次反馈。以下为历史记录：
+  - [x] ~~后端：`tasks.course_type` 允许 `recording`；发布按 `course_tags` 含 recording 下发（也允许老师手动选）；提交/批阅复用 `task_assignments`/`submissions`（`file_ids` 已支持图片）。~~
+  - [x] ~~教师端：「录播练习」页改为读取 `GET /reviews` 中 `course_type=recording` 的待批阅队列，进入任务详情批阅；工作台入口文案同步。~~
+  - [x] ~~家长端：「录播提交」改为「录播练习」任务列表 + 任务详情提交，不再直接 POST `/portal/recording-submissions`。~~
+  - [x] ~~旧链路降级：删除写路由，保留两个 GET 只读。~~
+  - [x] ~~文档：ADR-040「录播练习纳入任务体系」，修订 ADR-033/Q33。~~
+  - 回退见工作 7-C 与 ADR-043。
 
 微信模板申请（条目：类型）
 | 用途 | 公共模板库搜索词 | 类型 | 关键词 |
@@ -232,7 +239,7 @@
 | 资料下发 | 资料更新通知 | 一次性订阅 | `thing` 资料名称、`time` 更新时间 |
 | 老师通知 | 通知提醒 / 班级通知 | 一次性订阅 | `thing` 通知标题、`time` 发布时间、`thing` 通知内容 |
 
-申请步骤：公众平台 → 功能 → 订阅消息 → 公共模板库 → 类目选与现有模板相同的「教育 > 教育服务/在线教育」→ 搜索模板名 → 选「一次性订阅」→ 勾选上表关键词 → 提交 → 「我的模板」复制 ID。注意：`number` 字段无值会触发 47003，录播反馈不要用分数字段；个人主体类目有限，搜不到就选同类目相近模板，不要自造字段。
+> 以上为历史申请表，**2026-12-01 已作废**：三个新模板未审核通过，不再申请；提醒只做小程序内站内通知。
 
 ### 实施计划（6 次工作 / 6 次提交）
 
@@ -256,7 +263,7 @@
   - commit `feat(notify): 录播/资料/通知微信提醒与红点`
   - commit `refactor(recording): 录播练习改为教师任务下发`
 
-- **工作 6 · 班课选人分类 + 教师作业档案（2026-12-01 已实现，待提交/发布）**
+- **工作 6 · 班课选人分类 + 教师作业档案（2026-12-01 已实现并提交，待推送/发布）**
   - **6-A 班课选学生分类**：新建班课 / 班级详情「加成员」的选人弹层增加筛选条——分组（班课/一对一/录播/待转化/访客）、年级、课程标签、关键词搜索；支持「全选当前筛选结果」、已选人数常驻、按班级现有成员去重。复用 `GET /students` 的 `groups/grades/courses/q` 参数，纯前端为主；验收：学员较多时能按「高三 + 班课」快速筛出并一次全选。
     - commit `feat(classes): 班课选学员支持分组/年级/课程筛选`
   - **6-B 教师端作业档案**（两个视角，同一份数据）：
@@ -267,6 +274,23 @@
     - 页面（实际实现）：`pkg-teacher/pages/archive/index.vue`（「按任务 / 按学员」双 Tab、排序、勾选 2 次对比）；工作台「作业档案」磁贴 + 任务详情「作业档案 ›」入口。
     - 不做（本期）：排名、成绩分布图、导出；需要时另开。
     - commit `feat(teacher): 教师作业档案与多次作业对比`（待提交）
+
+### 工作 7 · 2026-12-01 甲方第四轮反馈（已记录，未开工）
+
+> 先用微信开发者工具复测前端，再按下面修；资料可见范围规则变更需同步 ADR-036。
+
+- **7-A 资料库**
+  - [x] 资料编辑/草稿筛选的年级补 `初一/初二/初三`（`gradeNames/gradeValues` 已补 c1–c3）。
+  - [x] 可见范围改为「同维度 OR、跨维度 AND」：选「高三 + 一对一」时只发同时满足的学员；`portalMaterialSelect` 已按 audience_type 分组比对，提示文案已同步；需重新发布后端并在 ADR-036 补记。
+  - [x] 资料归档后家长门户「可看资料」计数未清零：`/portal/home` 计数已改为复用 `portalMaterialSelect`（audience 同维度 OR/跨维度 AND + 矩阵回退），与列表口径一致。
+- **7-B 教师作业档案**
+  - [x] 档案页新增「查看」详情：版本切换、文字、图片、分数/状态；任务模式点行打开详情，学员模式行尾「查看」。
+- **7-C 录播课回退（已实现，ADR-043）**
+  - [x] 录播课不由老师布置作业；学生自主提交、可多次，老师逐次反馈。
+  - [x] 任务体系移除 `course_type=recording`：创建校验改用 `IsValidTaskCourse`，教师端新建/筛选/自动选人/家长任务标识已移除。
+  - [x] 恢复 `recording_submissions` 自主提交链路（家长上传 + 教师反馈队列），重新开放四条写路由；旧任务式录播入口已下线。
+  - [x] ADR-043 记录回退，废止 ADR-040 的任务下发口径；ADR-033/ADR-042 的“站内通知”边界不变。
+- 验收：微信开发者工具打开 `dist/build/mp-weixin` 逐页走查；资料矩阵/归档计数/档案详情/录播提交各一条真机用例。
 
 每次提交前：`go build ./...`、`go vet ./...`、`go test ./...`、`gofmt -l .`、`vue-tsc --noEmit`；只本地 commit，不 push。
 

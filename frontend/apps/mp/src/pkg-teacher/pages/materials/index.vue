@@ -74,7 +74,7 @@
     <view v-if="audienceSheet" class="mask" @tap="audienceSheet = false">
       <view class="sheet" @tap.stop>
         <text class="sheet-title">可见范围 · {{ audienceMaterial?.title }}</text>
-        <text class="audience-hint">不选任何项 = 按分类的默认分组矩阵；选了则只对这些人群可见（任一命中）。</text>
+        <text class="audience-hint">不选任何项 = 按分类的默认分组矩阵；选了则按「同类型任一命中、不同类型必须同时满足」判定（例如同时选高三 + 一对一，只发给高三的一对一学员）。</text>
         <view class="audience-grid">
           <view
             v-for="opt in audienceOptions"
@@ -138,8 +138,8 @@ interface ChooseFileApi {
 }
 
 const statusLabel: Record<string, string> = { draft: "草稿", published: "已发布", archived: "已归档" };
-const gradeNames = ["通用", "高一", "高二", "高三", "其他"];
-const gradeValues = ["", "g1", "g2", "g3", "other"];
+const gradeNames = ["通用", "初一", "初二", "初三", "高一", "高二", "高三", "其他"];
+const gradeValues = ["", "c1", "c2", "c3", "g1", "g2", "g3", "other"];
 
 const materials = ref<Material[]>([]);
 const categories = ref<Category[]>([]);

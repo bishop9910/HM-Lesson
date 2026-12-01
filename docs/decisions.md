@@ -591,7 +591,8 @@
 **背景**：资料可见性目前是「6 分类 × 4 分组」矩阵，门户按学员唯一的 `group_code` 命中，导致「学员只有 1 对 1 分组就只能看 1 对 1 资料」。甲方要求按标签/年级/学员多维可见。另一方面，学员详情只有 CRM 跟进，没有学情时间线与作业汇总，老师无法回答「这个孩子最近作业逾期没有、上次问题是什么」。
 
 **决定**：
-- 新增 `material_audiences`（`id, material_id, audience_type ∈ group/course/grade/student, audience_value, created_at`，`UNIQUE(material_id, audience_type, audience_value)`）：资料配置了 audience 时按 audience 命中（同一资料多条 audience 之间 OR），未配置时回退现有 `material_visibility` 矩阵。
+- 新增 `material_audiences`（`id, material_id, audience_type ∈ group/course/grade/student, audience_value, created_at`，`UNIQUE(material_id, audience_type, audience_value)`）：资料配置了 audience 时按「**同类型 OR、跨类型 AND**」命中；未配置时回退现有 `material_visibility` 矩阵。
+  - 2026-12-01 修订：原实现为所有 audience 行 OR，导致「只选高三也会把班课学员发出去」。现改为按 `audience_type` 分组：每个已配置类型至少要有一条命中（如 group + grade 要同时匹配），同类型多值之间仍 OR；`portalMaterialSelect` 已同步。
 - 新增 `student_observations`（`id, student_id, observed_at, category ∈ study/homework/communication/other, content, visible_to_guardian tinyint, created_by, created_at, updated_at`）：老师手写学情时间线，默认仅老师可见，逐条勾选后家长可见；不做自动语义分析。
 - 作业汇总不建汇总表：按 `task_assignments/submissions` 实时聚合应交、已交、待批、逾期与近 20 次记录，避免双写不一致。
 - 家长门户只展示 `visible_to_guardian=1` 的学情；教师端学员详情新增「学情 / 作业汇总」两个 Tab。
@@ -695,8 +696,45 @@
 
 **回滚**：删四条路由与三层文件、`DROP TABLE staff_notifications` 即可；不影响家长通知。
 
-**遗留**：教师消息页/工作台统一红点、预约申请通知、微信订阅模板（录播反馈/资料/通知）尚未接入。
+**遗留**：教师消息页/工作台统一红点、预约申请通知已完成；微信订阅模板不再扩展。
 
+## ADR-042 提醒只做小程序站内通知，取消三个新订阅模板
+
+**背景**：录播反馈、资料下发、老师发通知原计划各申请一个微信订阅模板（`recording_reviewed`、`material_published`、`notice_published`），但 2026-12-01 用户确认三个模板均未审核通过；个人主体类目下继续申请成本高、周期不可控。
+
+**决定**：
+- 不再申请上述三个模板，`HM_WX_SUBSCRIBE_TEMPLATES` 不扩展。
+- 站内提醒作为唯一交付口径：家长写 `notifications`（门户弹窗 + 消息中心未读），教师写 `staff_notifications`（工作台/消息页未读）。
+- 已有 `task_published`/`task_reviewed`/`task_returned` 的投递代码保留；模板未配置或未通过时投递自动 no-op，不影响站内提醒与业务主链路。
+- 后续新增提醒场景默认先做站内，不再把“申请模板”列入交付前置。
+
+**理由**：站内链路已通、可控、无需审核；微信订阅消息受模板审核与用户逐次授权限制，不能作为唯一触达手段。
+
+**影响**：无迁移、无接口变更；仅调整 TODO/HANDOVER 范围与后续开发口径。
+
+**回滚**：若模板后续获批，按原映射补 `HM_WX_SUBSCRIBE_TEMPLATES` 并恢复投递即可。
+
+**遗留**：站内提醒的弹窗频控、消息中心分页/清理策略未做。
+
+## ADR-043 录播课回退为学生自主提交，撤销任务下发
+
+**背景**：ADR-040 把录播练习纳入任务体系（教师发布 → 学生提交一次）。2026-12-01 甲方说明实际流程相反：录播学生不由老师布置作业，而是学生自主学习后**主动、多次**提交练习/笔记，老师逐次反馈；任务体系的一次性 assignment 与“多次提交”不匹配。
+
+**决定**：
+- 录播课恢复为 `recording_submissions` 自主提交：家长/学生可随时新建提交（可多次），教师在「录播反馈」队列逐条反馈，家长可删除自己待反馈的提交。
+- 任务体系只保留班课/一对一：`IsValidTaskCourse` 仅允许 `class`/`one_on_one`；教师端新建任务不再提供「录播练习」课型，筛选/学员自动过滤逻辑一并移除。
+- 恢复写路由：`POST /api/v1/portal/recording-submissions`、`PATCH /api/v1/recording-submissions/{id}/review`、`DELETE /api/v1/recording-submissions/{id}`、`DELETE /api/v1/portal/recording-submissions/{id}`。
+- 家长端「录播提交」页恢复自主上传；教师端「录播反馈」页恢复提交队列；工作台磁贴文案恢复。
+- 通知仍只走站内（ADR-042）；不为录播反馈申请微信模板。
+- `recording_submissions` 表与既有数据保留；不回填到任务链路。
+
+**理由**：录播课的核心是“学生自主节奏 + 多次过程性反馈”，用任务 assignment 会强制一次性状态机，反而限制使用；恢复独立表后与班课/一对一任务解耦，语义清晰。
+
+**影响**：`backend/cmd/hm/main.go` 路由；`backend/internal/biz/grade.go` 新增 `IsValidTaskCourse`；`backend/internal/biz/task.go` 创建校验改用该函数；家长/教师录播页面恢复旧版；任务页移除录播课型。无迁移。
+
+**回滚**：重新按 ADR-040 合入任务体系并停写旧链路即可；旧表数据未删，可双向恢复。
+
+**遗留**：旧录播提交与任务链路的统计口径不同，工作台/门户暂不合并计数；`task` 中历史 `course_type='recording'` 数据若存在，仅只读展示，不再新建。
 
 
 

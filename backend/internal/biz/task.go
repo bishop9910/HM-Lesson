@@ -192,7 +192,7 @@ func (u *TaskUsecase) Create(ctx context.Context, authorID, title, description, 
 	default:
 		return nil, ErrInvalidTask
 	}
-	if courseType != "" && !IsValidCourse(courseType) {
+	if courseType != "" && !IsValidTaskCourse(courseType) {
 		return nil, ErrInvalidTask
 	}
 	seen := make(map[string]bool, len(grades))
