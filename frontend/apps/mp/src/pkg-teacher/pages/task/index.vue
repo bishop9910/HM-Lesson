@@ -4,6 +4,12 @@ import { onLoad } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
 import { uploadImage } from "@/utils/cloud";
 import { diffLines, type DiffRow } from "@/utils/text-diff";
+import {
+  STUDENT_GRADE_FILTERS,
+  STUDENT_GROUP_FILTERS,
+  filterStudents,
+  type StudentLike,
+} from "@/utils/student-filter";
 
 interface Submission {
   id: string;
@@ -15,6 +21,7 @@ interface Submission {
 }
 interface Assignment {
   id: string;
+  student_id?: string;
   student_name: string;
   status: string;
   due_at?: string;
@@ -78,6 +85,23 @@ const reviewImages = ref<string[]>([]);
 const uploading = ref(false);
 const saving = ref(false);
 const diffTarget = ref<Assignment | null>(null);
+const students = ref<StudentLike[]>([]);
+const filterGroup = ref("");
+const filterGrade = ref("");
+
+const studentIndex = computed(() => {
+  const map = new Map<string, StudentLike>();
+  for (const s of students.value) map.set(s.id, s);
+  return map;
+});
+
+const filteredAssignments = computed(() =>
+  assignments.value.filter((item) => {
+    const student = item.student_id ? studentIndex.value.get(item.student_id) : undefined;
+    if (!student) return !filterGroup.value && !filterGrade.value;
+    return filterStudents([student], filterGroup.value, filterGrade.value).length > 0;
+  }),
+);
 
 const diffVersions = computed<Submission[]>(() => {
   const history = diffTarget.value?.history ?? [];
@@ -97,10 +121,14 @@ function fmt(iso?: string): string {
 async function load(): Promise<void> {
   loading.value = true;
   try {
-    const res = await request<{ task: Task; assignments: Assignment[]; stats: Stats }>(`/api/v1/tasks/${id.value}`, "GET");
+    const [res, studentRes] = await Promise.all([
+      request<{ task: Task; assignments: Assignment[]; stats: Stats }>(`/api/v1/tasks/${id.value}`, "GET"),
+      request<{ items: StudentLike[] }>("/api/v1/students?page=1&page_size=200", "GET"),
+    ]);
     task.value = res.task;
     assignments.value = res.assignments;
     stats.value = res.stats;
+    students.value = studentRes.items;
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : "加载失败";
   } finally {
@@ -280,11 +308,34 @@ onLoad((options) => {
       </view>
 
       <view class="section-head">
-        <text>学员提交（{{ assignments.length }}）</text>
+        <text>学员提交（{{ filteredAssignments.length }} / {{ assignments.length }}）</text>
         <text class="sub" @tap="goArchive">作业档案 ›</text>
       </view>
 
-      <view v-for="a in assignments" :key="a.id" class="card assignment">
+      <view class="filters">
+        <view
+          v-for="g in STUDENT_GROUP_FILTERS"
+          :key="g.value"
+          class="chip"
+          :class="{ on: filterGroup === g.value }"
+          @tap="filterGroup = g.value"
+        >
+          {{ g.label }}
+        </view>
+      </view>
+      <view class="filters">
+        <view
+          v-for="g in STUDENT_GRADE_FILTERS"
+          :key="g.value"
+          class="chip"
+          :class="{ on: filterGrade === g.value }"
+          @tap="filterGrade = g.value"
+        >
+          {{ g.label }}
+        </view>
+      </view>
+
+      <view v-for="a in filteredAssignments" :key="a.id" class="card assignment">
         <view class="row">
           <text class="name">{{ a.student_name }}</text>
           <text class="badge" :class="a.status">{{ statusLabels[a.status] }}</text>
@@ -315,6 +366,7 @@ onLoad((options) => {
       </view>
 
       <view v-if="assignments.length === 0" class="hint">还没有下发记录</view>
+      <view v-else-if="filteredAssignments.length === 0" class="hint">当前筛选没有学员</view>
     </template>
 
     <view v-if="active" class="mask" @tap.self="active = null">
@@ -404,6 +456,9 @@ onLoad((options) => {
 .close { margin-top: 18rpx; font-size: 24rpx; }
 .danger-btn { background: #b91c1c; color: #fff; border: none; border-radius: 10rpx; font-size: 25rpx; }
 .section-head { display: flex; justify-content: space-between; margin: 10rpx 0 16rpx; font-size: 27rpx; font-weight: 600; }
+.filters { display: flex; flex-wrap: wrap; gap: 12rpx; margin-bottom: 12rpx; }
+.chip { padding: 10rpx 20rpx; border: 1rpx solid $hm-rule; border-radius: 999rpx; font-size: 23rpx; color: $hm-muted; background: rgba(255, 255, 255, 0.32); }
+.chip.on { color: #fff; background: $hm-primary-strong; border-color: $hm-primary-strong; }
 .sub { color: $hm-muted; font-size: 23rpx; font-weight: 400; }
 .name { font-size: 28rpx; font-weight: 600; }
 .submission { margin-top: 14rpx; background: rgba(255, 255, 255, 0.45); border: 1rpx solid $hm-rule; border-radius: 10rpx; padding: 18rpx; }
