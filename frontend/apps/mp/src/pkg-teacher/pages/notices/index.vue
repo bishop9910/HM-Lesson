@@ -3,6 +3,18 @@ import { computed, ref } from "vue";
 import { onShow } from "@dcloudio/uni-app";
 
 import { ApiError, request } from "@/utils/request";
+import {
+  STUDENT_GRADE_FILTERS,
+  STUDENT_GROUP_FILTERS,
+  filterStudents,
+} from "@/utils/student-filter";
+
+interface StudentLite {
+  id: string;
+  name: string;
+  grade?: string;
+  group_code?: string;
+}
 
 interface NoticeItem {
   id: string;
@@ -43,6 +55,16 @@ const groupOptions = [
   { value: "visitor", label: "咨询访客" },
 ];
 
+const students = ref<StudentLite[]>([]);
+const studentsLoading = ref(false);
+const selectedStudentIds = ref<string[]>([]);
+const pickGroup = ref("");
+const pickGrade = ref("");
+const filteredStudents = computed(() => filterStudents(students.value, pickGroup.value, pickGrade.value));
+const selectedStudentNames = computed(() =>
+  students.value.filter((item) => selectedStudentIds.value.includes(item.id)).map((item) => item.name),
+);
+
 const current = ref<NoticeItem | null>(null);
 const receipts = ref<Receipt[]>([]);
 const receiptsBusy = ref(false);
@@ -73,6 +95,54 @@ async function load(): Promise<void> {
   }
 }
 
+async function loadStudents(): Promise<void> {
+  if (students.value.length || studentsLoading.value) return;
+  studentsLoading.value = true;
+  try {
+    const res = await request<{ items: StudentLite[] }>("/api/v1/students?page=1&page_size=200&status=active", "GET");
+    students.value = res.items || [];
+  } catch {
+    students.value = [];
+  } finally {
+    studentsLoading.value = false;
+  }
+}
+
+function openForm(): void {
+  form.value = { title: "", body: "", audience_type: "all", audience_value: "", need_receipt: true };
+  selectedStudentIds.value = [];
+  pickGroup.value = "";
+  pickGrade.value = "";
+  showForm.value = true;
+  void loadStudents();
+}
+
+function pickAudience(next: string): void {
+  form.value.audience_type = next;
+  form.value.audience_value = "";
+  if (next === "students") void loadStudents();
+}
+
+function toggleStudent(id: string): void {
+  const index = selectedStudentIds.value.indexOf(id);
+  if (index >= 0) {
+    selectedStudentIds.value.splice(index, 1);
+  } else {
+    selectedStudentIds.value.push(id);
+  }
+}
+
+function selectAllFiltered(): void {
+  const ids = filteredStudents.value.map((item) => item.id);
+  const allSelected = ids.length > 0 && ids.every((id) => selectedStudentIds.value.includes(id));
+  if (allSelected) {
+    selectedStudentIds.value = selectedStudentIds.value.filter((id) => !ids.includes(id));
+  } else {
+    const merged = new Set([...selectedStudentIds.value, ...ids]);
+    selectedStudentIds.value = Array.from(merged);
+  }
+}
+
 async function createNotice(): Promise<void> {
   if (busy.value) return;
   const title = form.value.title.trim();
@@ -85,18 +155,27 @@ async function createNotice(): Promise<void> {
     uni.showToast({ title: "请选择分组", icon: "none" });
     return;
   }
+  if (form.value.audience_type === "students" && selectedStudentIds.value.length === 0) {
+    uni.showToast({ title: "请选择至少一个学员", icon: "none" });
+    return;
+  }
+  const audienceValue =
+    form.value.audience_type === "students"
+      ? selectedStudentIds.value.join(",")
+      : form.value.audience_value;
   busy.value = true;
   try {
     await request<{ notice: NoticeItem }>("/api/v1/notices", "POST", {
       title,
       body,
       audience_type: form.value.audience_type,
-      audience_value: form.value.audience_value,
+      audience_value: audienceValue,
       need_receipt: form.value.need_receipt,
     });
     uni.showToast({ title: "已存草稿", icon: "success" });
     showForm.value = false;
     form.value = { title: "", body: "", audience_type: "all", audience_value: "", need_receipt: true };
+    selectedStudentIds.value = [];
     await load();
   } catch (err) {
     uni.showToast({ title: err instanceof ApiError ? err.message : "保存失败", icon: "none" });
@@ -193,7 +272,7 @@ onShow(() => {
     </view>
 
     <view class="toolbar">
-      <view class="btn primary" hover-class="press" @tap="showForm = true">新建通知</view>
+      <view class="btn primary" hover-class="press" @tap="openForm">新建通知</view>
       <view class="btn" hover-class="press" @tap="load">刷新</view>
     </view>
 
@@ -230,7 +309,7 @@ onShow(() => {
             :key="key"
             class="chip"
             :class="{ on: form.audience_type === key }"
-            @tap="form.audience_type = key"
+            @tap="pickAudience(key)"
           >
             {{ label }}
           </text>
@@ -245,6 +324,46 @@ onShow(() => {
           >
             {{ group.label }}
           </text>
+        </view>
+        <view v-if="form.audience_type === 'students'" class="student-pick">
+          <view class="pick-head">
+            <text>指定学员（已选 {{ selectedStudentIds.length }}）</text>
+            <text class="link" @tap="selectAllFiltered">全选当前筛选</text>
+          </view>
+          <view class="filter-chips">
+            <text
+              v-for="g in STUDENT_GROUP_FILTERS"
+              :key="`g-${g.value}`"
+              class="fchip"
+              :class="{ on: pickGroup === g.value }"
+              @tap="pickGroup = g.value"
+            >{{ g.label }}</text>
+            <text
+              v-for="g in STUDENT_GRADE_FILTERS"
+              :key="`grade-${g.value}`"
+              class="fchip"
+              :class="{ on: pickGrade === g.value }"
+              @tap="pickGrade = g.value"
+            >{{ g.label }}</text>
+          </view>
+          <text v-if="selectedStudentNames.length" class="picked-names">
+            已选：{{ selectedStudentNames.join("、") }}
+          </text>
+          <view v-if="studentsLoading" class="hint small">学员加载中…</view>
+          <scroll-view v-else scroll-y class="student-list">
+            <view
+              v-for="s in filteredStudents"
+              :key="s.id"
+              class="student-row"
+              :class="{ on: selectedStudentIds.includes(s.id) }"
+              @tap="toggleStudent(s.id)"
+            >
+              <text>{{ s.name }}</text>
+              <text class="student-meta">{{ s.grade || "未填年级" }} · {{ s.group_code || "未分组" }}</text>
+              <text class="student-check">{{ selectedStudentIds.includes(s.id) ? "✓" : "" }}</text>
+            </view>
+            <view v-if="filteredStudents.length === 0" class="hint small">没有匹配的学员。</view>
+          </scroll-view>
         </view>
         <view class="switch-row" @tap="form.need_receipt = !form.need_receipt">
           <text class="switch-label">需要家长回执</text>
@@ -511,6 +630,83 @@ onShow(() => {
   background: rgba(15, 118, 110, 0.12);
   border-color: $hm-primary;
   color: $hm-primary;
+}
+
+.student-pick {
+  margin-bottom: 8rpx;
+}
+
+.pick-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 24rpx;
+  color: $hm-ink;
+  margin: 6rpx 0 10rpx;
+}
+
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: 6rpx;
+}
+
+.fchip {
+  margin: 0 10rpx 10rpx 0;
+  padding: 8rpx 18rpx;
+  border-radius: 999rpx;
+  border: 1rpx solid $hm-border;
+  background: $hm-surface;
+  font-size: 22rpx;
+  color: $hm-muted;
+}
+
+.fchip.on {
+  background: $hm-primary-strong;
+  border-color: $hm-primary-strong;
+  color: #fff;
+}
+
+.picked-names {
+  display: block;
+  margin-bottom: 10rpx;
+  font-size: 22rpx;
+  color: $hm-primary;
+  line-height: 1.5;
+}
+
+.student-list {
+  max-height: 360rpx;
+  margin-bottom: 8rpx;
+}
+
+.student-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 18rpx 16rpx;
+  border: 1rpx solid $hm-border;
+  border-radius: 10rpx;
+  background: $hm-surface;
+  margin-bottom: 10rpx;
+  font-size: 25rpx;
+  color: $hm-ink;
+}
+
+.student-row.on {
+  border-color: $hm-primary;
+  background: rgba(15, 118, 110, 0.08);
+}
+
+.student-meta {
+  font-size: 21rpx;
+  color: $hm-muted;
+}
+
+.student-check {
+  margin-left: auto;
+  color: $hm-primary;
+  font-size: 26rpx;
 }
 
 .switch-row {

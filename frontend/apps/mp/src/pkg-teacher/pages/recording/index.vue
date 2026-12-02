@@ -1,7 +1,12 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { onShow } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
+import {
+  STUDENT_GRADE_FILTERS,
+  STUDENT_GROUP_FILTERS,
+  filterStudents,
+} from "@/utils/student-filter";
 
 interface Submission {
   id: string;
@@ -17,8 +22,18 @@ interface Submission {
   created_at: string;
 }
 
+interface StudentLite {
+  id: string;
+  name: string;
+  grade?: string;
+  group_code?: string;
+}
+
 const tab = ref<"pending" | "reviewed" | "">("pending");
 const items = ref<Submission[]>([]);
+const students = ref<StudentLite[]>([]);
+const groupFilter = ref("");
+const gradeFilter = ref("");
 const loading = ref(false);
 const errorText = ref("");
 const sheet = ref(false);
@@ -31,6 +46,21 @@ const statusLabels: Record<string, string> = {
   reviewed: "已反馈",
   returned: "已打回",
 };
+
+const visibleItems = computed(() => {
+  if (!groupFilter.value && !gradeFilter.value) return items.value;
+  const matched = new Set(filterStudents(students.value, groupFilter.value, gradeFilter.value).map((s) => s.id));
+  return items.value.filter((item) => matched.has(item.student_id));
+});
+
+async function loadStudents(): Promise<void> {
+  try {
+    const res = await request<{ items: StudentLite[] }>("/api/v1/students?page=1&page_size=200&status=active", "GET");
+    students.value = res.items || [];
+  } catch {
+    students.value = [];
+  }
+}
 
 async function load(): Promise<void> {
   loading.value = true;
@@ -118,7 +148,10 @@ function preview(file: string): void {
   uni.previewImage({ urls: list, current: file });
 }
 
-onShow(load);
+onShow(() => {
+  void load();
+  void loadStudents();
+});
 </script>
 
 <template>
@@ -134,11 +167,28 @@ onShow(load);
       <text class="tab" :class="{ on: tab === '' }" @tap="switchTab('')">全部</text>
     </view>
 
+    <view class="filter-chips">
+      <text
+        v-for="g in STUDENT_GROUP_FILTERS"
+        :key="`g-${g.value}`"
+        class="fchip"
+        :class="{ on: groupFilter === g.value }"
+        @tap="groupFilter = g.value"
+      >{{ g.label }}</text>
+      <text
+        v-for="g in STUDENT_GRADE_FILTERS"
+        :key="`grade-${g.value}`"
+        class="fchip"
+        :class="{ on: gradeFilter === g.value }"
+        @tap="gradeFilter = g.value"
+      >{{ g.label }}</text>
+    </view>
+
     <view v-if="loading" class="hint">加载中…</view>
     <view v-else-if="errorText" class="hint error" @tap="load">{{ errorText }}（点击重试）</view>
-    <view v-else-if="!items.length" class="hint">暂无记录。</view>
+    <view v-else-if="!visibleItems.length" class="hint">暂无记录。</view>
 
-    <view v-for="item in items" :key="item.id" class="card" @tap="open(item)">
+    <view v-for="item in visibleItems" :key="item.id" class="card" @tap="open(item)">
       <view class="row">
         <text class="card-title">{{ item.student_name }} · {{ item.title }}</text>
         <text class="badge" :class="item.status">{{ statusLabels[item.status] || item.status }}</text>
@@ -185,6 +235,9 @@ onShow(load);
 .tabs { display: flex; gap: 10rpx; margin-bottom: 18rpx; }
 .tab { padding: 12rpx 24rpx; border-radius: 999rpx; font-size: 24rpx; color: $hm-muted; border: 1rpx solid $hm-rule; }
 .tab.on { background: $hm-primary; color: #fff; border-color: $hm-primary; }
+.filter-chips { display: flex; flex-wrap: wrap; margin-bottom: 14rpx; }
+.fchip { margin: 0 10rpx 10rpx 0; padding: 8rpx 18rpx; border-radius: 999rpx; border: 1rpx solid $hm-rule; background: $hm-paper; font-size: 22rpx; color: $hm-muted; }
+.fchip.on { background: $hm-primary-strong; border-color: $hm-primary-strong; color: #fff; }
 .card { background: rgba(255, 255, 255, 0.45); border: 1rpx solid $hm-rule; border-radius: 14rpx; padding: 22rpx; margin-bottom: 16rpx; }
 .row { display: flex; justify-content: space-between; gap: 12rpx; }
 .card-title { flex: 1; font-size: 27rpx; font-weight: 600; color: $hm-text; }

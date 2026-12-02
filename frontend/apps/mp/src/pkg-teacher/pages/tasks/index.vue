@@ -3,6 +3,11 @@ import { computed, ref } from "vue";
 import { onShow } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
 import { uploadImage } from "@/utils/cloud";
+import {
+  STUDENT_GRADE_FILTERS,
+  STUDENT_GROUP_FILTERS,
+  filterStudents,
+} from "@/utils/student-filter";
 
 interface Task {
   id: string;
@@ -101,7 +106,9 @@ const createCourse = ref("class");
 const dueDate = ref(defaultDate());
 const dueTime = ref("20:00");
 const COURSE_KEYS = ["class", "one_on_one"] as const;
-const pickableStudents = computed(() => students.value);
+const pickGroup = ref("");
+const pickGrade = ref("");
+const pickableStudents = computed(() => filterStudents(students.value, pickGroup.value, pickGrade.value));
 
 function onCourseChange(e: { detail: { value: number } }): void {
   createCourse.value = COURSE_KEYS[Number(e.detail.value)] ?? "class";
@@ -488,6 +495,22 @@ onShow(load);
           </picker>
         </view>
 
+        <view class="filter-chips">
+          <text
+            v-for="g in STUDENT_GROUP_FILTERS"
+            :key="`g-${g.value}`"
+            class="fchip"
+            :class="{ on: pickGroup === g.value }"
+            @tap="pickGroup = g.value"
+          >{{ g.label }}</text>
+          <text
+            v-for="g in STUDENT_GRADE_FILTERS"
+            :key="`grade-${g.value}`"
+            class="fchip"
+            :class="{ on: pickGrade === g.value }"
+            @tap="pickGrade = g.value"
+          >{{ g.label }}</text>
+        </view>
         <view class="select-head">
           <text>下发学员（{{ selected.length }}）</text>
           <text class="link" @tap="selectAll">全选/取消</text>
@@ -582,6 +605,9 @@ onShow(load);
 .field-row { display: flex; gap: 12rpx; margin-bottom: 22rpx; }
 .field-row picker { flex: 1; }
 .picker { display: block; background: rgba(255, 255, 255, 0.55); border: 1rpx solid $hm-rule; border-radius: 10rpx; padding: 22rpx 12rpx; text-align: center; font-size: 25rpx; color: $hm-ink; }
+.filter-chips { display: flex; flex-wrap: wrap; margin-bottom: 12rpx; }
+.fchip { margin: 0 12rpx 12rpx 0; padding: 10rpx 20rpx; border-radius: 999rpx; border: 1rpx solid $hm-rule; background: rgba(255, 255, 255, 0.55); font-size: 23rpx; color: $hm-muted; }
+.fchip.on { background: $hm-primary-strong; border-color: $hm-primary-strong; color: #f7f3e8; }
 .select-head { display: flex; justify-content: space-between; font-size: 25rpx; color: $hm-ink; margin: 6rpx 0 14rpx; }
 .student-list { max-height: 320rpx; }
 .student { display: flex; justify-content: space-between; align-items: center; padding: 20rpx; border-radius: 10rpx; background: rgba(255, 255, 255, 0.55); border: 1rpx solid $hm-rule; margin-bottom: 10rpx; font-size: 26rpx; }

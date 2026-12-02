@@ -4,6 +4,11 @@ import { onLoad } from "@dcloudio/uni-app";
 
 import { ApiError, request } from "@/utils/request";
 import { diffLines, type DiffRow } from "@/utils/text-diff";
+import {
+  STUDENT_GRADE_FILTERS,
+  STUDENT_GROUP_FILTERS,
+  filterStudents,
+} from "@/utils/student-filter";
 
 interface Submission {
   id: string;
@@ -66,6 +71,9 @@ const scoreSort = ref<"none" | "desc" | "asc">("none");
 const timeSort = ref<"none" | "desc" | "asc">("none");
 
 const students = ref<StudentItem[]>([]);
+const studentGroup = ref("");
+const studentGrade = ref("");
+const filteredStudents = computed(() => filterStudents(students.value, studentGroup.value, studentGrade.value));
 const selectedStudentId = ref("");
 const studentName = ref("");
 const archive = ref<Assignment[]>([]);
@@ -192,7 +200,7 @@ async function openTask(index: number): Promise<void> {
 }
 
 async function openStudent(index: number): Promise<void> {
-  const item = students.value[index];
+  const item = filteredStudents.value[index];
   await openStudentArchive(item.id, item.name);
 }
 
@@ -289,15 +297,32 @@ onLoad((options) => {
     </template>
 
     <template v-else>
+      <view class="filter-chips">
+        <text
+          v-for="g in STUDENT_GROUP_FILTERS"
+          :key="`g-${g.value}`"
+          class="fchip"
+          :class="{ on: studentGroup === g.value }"
+          @tap="studentGroup = g.value"
+        >{{ g.label }}</text>
+        <text
+          v-for="g in STUDENT_GRADE_FILTERS"
+          :key="`grade-${g.value}`"
+          class="fchip"
+          :class="{ on: studentGrade === g.value }"
+          @tap="studentGrade = g.value"
+        >{{ g.label }}</text>
+      </view>
       <view class="bar">
-        <picker :range="students" range-key="name" @change="openStudent(Number($event.detail.value))">
+        <picker :range="filteredStudents" range-key="name" @change="openStudent(Number($event.detail.value))">
           <view class="picker">{{ studentName || "选择学员" }}</view>
         </picker>
       </view>
 
       <view v-if="!selectedStudentId" class="hint">先选一个学员。</view>
       <view v-else-if="archive.length === 0" class="hint">这个学员还没有作业记录。</view>
-      <view v-for="a in archive" :key="a.id" class="row" :class="{ picked: picked.includes(a.id) }" @tap="togglePick(a.id)">
+      <view class="hint small pick-hint">点条目直接看提交详情；点右侧圆圈勾选两次可对比。</view>
+      <view v-for="a in archive" :key="a.id" class="row" :class="{ picked: picked.includes(a.id) }" @tap="openDetail(a)">
         <view class="row-top">
           <text class="name">{{ a.task_title }}</text>
           <text class="score" :class="{ empty: a.score === undefined }">{{ a.score === undefined ? "未评分" : `${a.score} 分` }}</text>
@@ -308,8 +333,8 @@ onLoad((options) => {
           <text>截止 {{ fmt(a.due_at) }}</text>
           <text v-if="a.submitted_at">提交 {{ fmt(a.submitted_at) }}</text>
           <text v-if="isLate(a)" class="late">逾期</text>
-          <text class="check" :class="{ on: picked.includes(a.id) }">✓</text>
-          <text class="open" @tap.stop="openDetail(a)">查看</text>
+          <text class="check" :class="{ on: picked.includes(a.id) }" @tap.stop="togglePick(a.id)">✓</text>
+          <text class="open">查看 ›</text>
         </view>
       </view>
 
@@ -433,6 +458,25 @@ onLoad((options) => {
   border-color: $hm-primary;
   color: #fff;
 }
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 4rpx 0 8rpx;
+}
+.fchip {
+  margin: 0 10rpx 10rpx 0;
+  padding: 8rpx 18rpx;
+  border-radius: 999rpx;
+  border: 1rpx solid $hm-border;
+  background: $hm-surface;
+  font-size: 22rpx;
+  color: $hm-muted;
+}
+.fchip.on {
+  background: $hm-primary-strong;
+  border-color: $hm-primary-strong;
+  color: #fff;
+}
 .bar {
   display: flex;
   gap: 10rpx;
@@ -518,11 +562,14 @@ onLoad((options) => {
 .late {
   color: #b91c1c;
 }
+.pick-hint {
+  margin-bottom: 12rpx;
+}
 .check {
   margin-left: auto;
-  width: 36rpx;
-  height: 36rpx;
-  line-height: 36rpx;
+  width: 52rpx;
+  height: 52rpx;
+  line-height: 50rpx;
   border: 1rpx solid $hm-border;
   border-radius: 50%;
   text-align: center;

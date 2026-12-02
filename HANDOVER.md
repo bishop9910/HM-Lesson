@@ -174,6 +174,7 @@
 - **录播课回退（已实现，ADR-043）**：录播学生不由老师布置作业，改为学生自主提交、可多次、老师逐次反馈。已移除任务体系 `recording` 课型（`IsValidTaskCourse` 只允许 class/one_on_one，教师端新建/筛选/自动选人下线），恢复 `recording_submissions` 四条写路由与家长/教师两页；`recording_submissions` 表与旧数据保留，不回填任务链路。ADR-040 废止，ADR-043 记录回退。
 - 已安装 `wechatide-skill` 0.3.11（`C:\Users\bisho\.dsh\skills\wechatide-skill`），并用微信开发者工具实际打开 `frontend/apps/mp/dist/build/mp-weixin` 走查；登录 owner 账号后确认资料页/工作台可正常渲染，`pnpm build:mp-weixin` 通过。
 - **订阅策略（2026-12-01 用户确认）**：三个新模板（录播反馈/资料下发/老师通知）未审核通过，全部砍掉；后续提醒只做小程序内站内通知 + 红点 + 弹窗，不再申请新模板（ADR-042）。
+- **学员选择器筛选（2026-12-02）**：新增 `frontend/apps/mp/src/utils/student-filter.ts`（分组/年级选项 + `filterStudents`）；新建任务下发、作业档案按学员、录播反馈、课时台账登记、排课表添加课程均补了「分组 + 年级」两层 chips，全选只作用于当前筛选结果。通知「指定学员」也已补学员选择器：分组/年级筛选 + 多选 + 已选回显，`audience_value` 存逗号分隔的 student id。
 
 ---
 

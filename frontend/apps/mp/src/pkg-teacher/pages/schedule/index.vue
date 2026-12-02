@@ -2,6 +2,11 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { ApiError, request } from "@/utils/request";
 import {
+  STUDENT_GRADE_FILTERS,
+  STUDENT_GROUP_FILTERS,
+  filterStudents,
+} from "@/utils/student-filter";
+import {
   COLORS,
   COURSES,
   ROOMS,
@@ -25,6 +30,7 @@ interface StudentOption {
   id: string;
   name: string;
   grade: string;
+  group_code?: string;
 }
 
 const { state, addLesson, fetchWeek, loadTeachers } = useSchedule();
@@ -34,6 +40,9 @@ const teacher = ref("全部老师");
 const showAdd = ref(false);
 const saving = ref(false);
 const students = ref<StudentOption[]>([]);
+const pickGroup = ref("");
+const pickGrade = ref("");
+const filteredStudents = computed(() => filterStudents(students.value, pickGroup.value, pickGrade.value));
 
 const form = ref({
   studentId: "",
@@ -171,7 +180,7 @@ function selectPicker(field: "course" | "room", index: number, values: string[])
 }
 
 function selectStudent(index: number): void {
-  const student = students.value[index];
+  const student = filteredStudents.value[index];
   if (!student) return;
   form.value.studentId = student.id;
   form.value.studentName = student.name;
@@ -342,7 +351,23 @@ async function submit(): Promise<void> {
           <text class="sheet-title">添加课程</text>
           <text class="close" @tap="showAdd = false">关闭</text>
         </view>
-        <picker :range="students" range-key="name" @change="selectStudent(Number($event.detail.value))">
+        <view class="filter-chips">
+          <text
+            v-for="g in STUDENT_GROUP_FILTERS"
+            :key="`g-${g.value}`"
+            class="fchip"
+            :class="{ on: pickGroup === g.value }"
+            @tap="pickGroup = g.value"
+          >{{ g.label }}</text>
+          <text
+            v-for="g in STUDENT_GRADE_FILTERS"
+            :key="`grade-${g.value}`"
+            class="fchip"
+            :class="{ on: pickGrade === g.value }"
+            @tap="pickGrade = g.value"
+          >{{ g.label }}</text>
+        </view>
+        <picker :range="filteredStudents" range-key="name" @change="selectStudent(Number($event.detail.value))">
           <view class="field picker">{{ form.studentName || "选择学员" }}</view>
         </picker>
         <view class="field-grid">
@@ -831,6 +856,28 @@ async function submit(): Promise<void> {
 .close {
   font-size: 23rpx;
   color: $hm-primary-strong;
+}
+
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  margin-bottom: 10rpx;
+}
+
+.fchip {
+  margin: 0 10rpx 10rpx 0;
+  padding: 8rpx 16rpx;
+  border-radius: 999rpx;
+  border: 1rpx solid $hm-rule;
+  background: rgba(255, 255, 255, 0.55);
+  font-size: 21rpx;
+  color: $hm-muted;
+}
+
+.fchip.on {
+  background: $hm-primary-strong;
+  border-color: $hm-primary-strong;
+  color: #fff;
 }
 
 .field {

@@ -1,7 +1,12 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { onShow } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
+import {
+  STUDENT_GRADE_FILTERS,
+  STUDENT_GROUP_FILTERS,
+  filterStudents,
+} from "@/utils/student-filter";
 
 interface LessonAccount {
   student_id: string;
@@ -41,12 +46,16 @@ interface StudentOption {
   id: string;
   name: string;
   grade: string;
+  group_code?: string;
 }
 
 const tab = ref<"hours" | "recording">("hours");
 const services = ref<RecordingService[]>([]);
 const serviceLoading = ref(false);
 const students = ref<StudentOption[]>([]);
+const pickGroup = ref("");
+const pickGrade = ref("");
+const filteredStudents = computed(() => filterStudents(students.value, pickGroup.value, pickGrade.value));
 const showCreate = ref(false);
 const form = ref({ student_id: "", name: "录播课服务", start: "", end: "", note: "" });
 
@@ -332,7 +341,23 @@ onShow(() => {
           <text class="sheet-title">登记录播服务期</text>
           <text class="link" @tap="showCreate = false">关闭</text>
         </view>
-        <picker :range="students" range-key="name" @change="form.student_id = students[Number($event.detail.value)]?.id || ''">
+        <view class="filter-chips">
+          <text
+            v-for="g in STUDENT_GROUP_FILTERS"
+            :key="`g-${g.value}`"
+            class="fchip"
+            :class="{ on: pickGroup === g.value }"
+            @tap="pickGroup = g.value"
+          >{{ g.label }}</text>
+          <text
+            v-for="g in STUDENT_GRADE_FILTERS"
+            :key="`grade-${g.value}`"
+            class="fchip"
+            :class="{ on: pickGrade === g.value }"
+            @tap="pickGrade = g.value"
+          >{{ g.label }}</text>
+        </view>
+        <picker :range="filteredStudents" range-key="name" @change="form.student_id = filteredStudents[Number($event.detail.value)]?.id || ''">
           <view class="picker">{{ form.student_id ? studentName(form.student_id) : "选择学员" }}</view>
         </picker>
         <input v-model="form.name" class="input" placeholder="服务名称，如：秋季录播课" />
@@ -363,6 +388,9 @@ onShow(() => {
 .head-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16rpx; }
 .btn.small { margin: 0; padding: 0 20rpx; height: 60rpx; line-height: 60rpx; font-size: 23rpx; }
 .picker { background: $hm-paper-deep; border-radius: 12rpx; padding: 22rpx 20rpx; font-size: 25rpx; text-align: center; margin-top: 16rpx; }
+.filter-chips { display: flex; flex-wrap: wrap; margin-top: 16rpx; }
+.fchip { margin: 0 10rpx 10rpx 0; padding: 8rpx 18rpx; border-radius: 999rpx; border: 1rpx solid $hm-rule; background: $hm-surface; font-size: 22rpx; color: $hm-muted; }
+.fchip.on { background: $hm-primary-strong; border-color: $hm-primary-strong; color: #fff; }
 .date-row { display: flex; gap: 16rpx; }
 .date-row picker { flex: 1; }
 .foot-row { margin-top: 12rpx; }
