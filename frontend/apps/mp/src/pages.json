@@ -14,6 +14,13 @@
       }
     },
     {
+      "path": "pages/loading/index",
+      "style": {
+        "navigationStyle": "custom",
+        "disableScroll": true
+      }
+    },
+    {
       "path": "pages/bind/index",
       "style": { "navigationBarTitleText": "绑定学员" }
     },
