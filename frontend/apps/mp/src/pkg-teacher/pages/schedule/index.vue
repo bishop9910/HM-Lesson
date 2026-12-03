@@ -264,7 +264,7 @@ async function addCourseType(): Promise<void> {
     const item = await createCourseType(name, newTypeMode.value);
     newTypeName.value = "";
     if (!form.value.course) form.value.course = item.name;
-    uni.showToast({ title: "课程类型已添加", icon: "success" });
+    uni.showToast({ title: item.mode === "class" ? "已添加班课类型" : "已添加一对一类型", icon: "none" });
   } catch (e) {
     uni.showToast({ title: e instanceof Error ? e.message : "添加失败", icon: "none" });
   } finally {
@@ -621,8 +621,8 @@ async function submit(): Promise<void> {
         <view class="mode-pick">
           <text class="mode-label">授课形式</text>
           <view class="mode-chips">
-            <text class="mode-chip" :class="{ on: newTypeMode === 'one_on_one' }" @tap="newTypeMode = 'one_on_one'">一对一</text>
-            <text class="mode-chip" :class="{ on: newTypeMode === 'class' }" @tap="newTypeMode = 'class'">班课</text>
+            <view id="mode-one" class="mode-chip" :class="{ on: newTypeMode === 'one_on_one' }" @tap="newTypeMode = 'one_on_one'">一对一</view>
+            <view id="mode-class" class="mode-chip" :class="{ on: newTypeMode === 'class' }" @tap="newTypeMode = 'class'">班课</view>
           </view>
         </view>
         <text class="mode-hint">
@@ -1045,7 +1045,11 @@ async function submit(): Promise<void> {
 }
 
 .mode-chip {
-  padding: 8rpx 24rpx;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 64rpx;
+  padding: 0 28rpx;
   border: 1rpx solid rgba(34, 48, 42, 0.18);
   border-radius: 999rpx;
   font-size: 22rpx;
