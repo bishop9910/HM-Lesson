@@ -20,9 +20,21 @@ var (
 type CourseType struct {
 	ID        string
 	Name      string
+	Mode      string
 	SortOrder int
 	CreatedBy string
 	CreatedAt time.Time
+}
+
+// 课程类型的授课模式。
+const (
+	CourseModeOneOnOne = "one_on_one"
+	CourseModeClass    = "class"
+)
+
+// IsValidCourseMode 判断课程类型模式是否合法。
+func IsValidCourseMode(mode string) bool {
+	return mode == CourseModeOneOnOne || mode == CourseModeClass
 }
 
 // CourseTypes 返回全部课程类型（按排序、名称）。
@@ -31,12 +43,19 @@ func (uc *ScheduleUsecase) CourseTypes(ctx context.Context) ([]CourseType, error
 }
 
 // CreateCourseType 新增课程类型（仅 service 层 owner 可调用）。
-func (uc *ScheduleUsecase) CreateCourseType(ctx context.Context, actor, name string) (*CourseType, error) {
+func (uc *ScheduleUsecase) CreateCourseType(ctx context.Context, actor, name, mode string) (*CourseType, error) {
 	v := strings.TrimSpace(name)
 	if v == "" || len([]rune(v)) > 32 {
 		return nil, ErrInvalidCourseType
 	}
-	item := &CourseType{ID: NewID(), Name: v, CreatedBy: actor}
+	m := strings.TrimSpace(mode)
+	if m == "" {
+		m = CourseModeOneOnOne
+	}
+	if !IsValidCourseMode(m) {
+		return nil, ErrInvalidCourseType
+	}
+	item := &CourseType{ID: NewID(), Name: v, Mode: m, CreatedBy: actor}
 	if err := uc.repo.CreateCourseType(ctx, item); err != nil {
 		return nil, err
 	}

@@ -50,6 +50,7 @@ type Schedule struct {
 	StudentName     string
 	Grade           string
 	Course          string
+	CourseMode      string
 	TeacherID       string
 	TeacherName     string
 	Date            string // YYYY-MM-DD
@@ -133,14 +134,17 @@ type ScheduleRepo interface {
 	Update(ctx context.Context, id string, in UpdateScheduleInput) error
 	Delete(ctx context.Context, id string) error
 	ListTeachers(ctx context.Context) ([]ScheduleTeacher, error)
-	// HasConflict 判断同一学员或老师在该时段是否已有 active 课。
-	HasConflict(ctx context.Context, excludeID, studentID, teacherID, date, start, end string) (bool, error)
+	// HasConflict 判断同一学员，或同一老师在同一时段是否已有冲突课。
+	// 班课允许同一老师、同一课程名在同一时段给多名学员上课。
+	HasConflict(ctx context.Context, excludeID, studentID, teacherID, date, start, end, course string, classMode bool) (bool, error)
 	// ConsumeLesson 在“已到”时幂等扣 1 课时；余额不足/过期时不扣，返回原因。
 	ConsumeLesson(ctx context.Context, scheduleID, operatorID string) (*ScheduleConsume, error)
 	// ListCourseTypes 返回全部课程类型。
 	ListCourseTypes(ctx context.Context) ([]CourseType, error)
 	// GetCourseType 返回单个课程类型。
 	GetCourseType(ctx context.Context, id string) (*CourseType, error)
+	// CourseTypeByName 按名称返回课程类型；不存在返回 ErrCourseTypeNotFound。
+	CourseTypeByName(ctx context.Context, name string) (*CourseType, error)
 	// CreateCourseType 新增课程类型。
 	CreateCourseType(ctx context.Context, item *CourseType) error
 	// DeleteCourseType 删除课程类型。
@@ -215,10 +219,14 @@ func (uc *ScheduleUsecase) Create(ctx context.Context, actor string, in CreateSc
 	if color == "" {
 		color = "teal"
 	}
+	mode, classMode, err := uc.courseMode(ctx, course)
+	if err != nil {
+		return nil, err
+	}
 	items := make([]*Schedule, 0, repeat)
 	for i := 0; i < repeat; i++ {
 		day := date.AddDate(0, 0, 7*i).Format("2006-01-02")
-		conflict, err := uc.repo.HasConflict(ctx, "", studentID, teacherID, day, start, end)
+		conflict, err := uc.repo.HasConflict(ctx, "", studentID, teacherID, day, start, end, course, classMode)
 		if err != nil {
 			return nil, err
 		}
@@ -226,7 +234,7 @@ func (uc *ScheduleUsecase) Create(ctx context.Context, actor string, in CreateSc
 			return nil, ErrScheduleConflict
 		}
 		items = append(items, &Schedule{
-			ID: NewID(), StudentID: studentID, Course: course, TeacherID: teacherID,
+			ID: NewID(), StudentID: studentID, Course: course, CourseMode: mode, TeacherID: teacherID,
 			Date: day, StartTime: start, EndTime: end, Room: room, Color: color,
 			Attendance: ScheduleAttendancePending, Photos: []string{},
 			Homework: []ScheduleHomework{}, ExtraAttendance: []ExtraAttendance{},
@@ -348,9 +356,13 @@ func (uc *ScheduleUsecase) Update(ctx context.Context, actor, id string, in Upda
 		}
 	}
 	// 合并后校验时间与冲突：只改备注等字段时不额外查冲突。
-	if in.Date != nil || in.StartTime != nil || in.EndTime != nil || in.TeacherID != nil {
+	if in.Course != nil || in.Date != nil || in.StartTime != nil || in.EndTime != nil || in.TeacherID != nil {
 		date, start, end := cur.Date, cur.StartTime, cur.EndTime
 		teacherID := cur.TeacherID
+		course := cur.Course
+		if in.Course != nil {
+			course = *in.Course
+		}
 		if in.Date != nil {
 			date = *in.Date
 		}
@@ -367,7 +379,11 @@ func (uc *ScheduleUsecase) Update(ctx context.Context, actor, id string, in Upda
 		if end <= start {
 			return nil, ErrInvalidSchedule
 		}
-		conflict, err := uc.repo.HasConflict(ctx, id, cur.StudentID, teacherID, date, start, end)
+		_, classMode, err := uc.courseMode(ctx, course)
+		if err != nil {
+			return nil, err
+		}
+		conflict, err := uc.repo.HasConflict(ctx, id, cur.StudentID, teacherID, date, start, end, course, classMode)
 		if err != nil {
 			return nil, err
 		}
@@ -397,6 +413,21 @@ func (uc *ScheduleUsecase) Delete(ctx context.Context, id string) error {
 // Teachers 返回可排课的老师。
 func (uc *ScheduleUsecase) Teachers(ctx context.Context) ([]ScheduleTeacher, error) {
 	return uc.repo.ListTeachers(ctx)
+}
+
+// courseMode 解析课程名对应的授课模式；类型被删除时按一对一处理（更保守）。
+func (uc *ScheduleUsecase) courseMode(ctx context.Context, course string) (string, bool, error) {
+	ct, err := uc.repo.CourseTypeByName(ctx, course)
+	if err != nil {
+		if errors.Is(err, ErrCourseTypeNotFound) {
+			return CourseModeOneOnOne, false, nil
+		}
+		return "", false, err
+	}
+	if ct.Mode == CourseModeClass {
+		return CourseModeClass, true, nil
+	}
+	return CourseModeOneOnOne, false, nil
 }
 
 // validateSchedulePhotos 校验云存储 fileID：最多 6 张、去重、禁止本地路径。

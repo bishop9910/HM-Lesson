@@ -27,6 +27,7 @@ type scheduleRow struct {
 	StudentName     string
 	Grade           string
 	Course          string
+	CourseMode      string
 	TeacherID       sql.NullString
 	TeacherName     sql.NullString
 	Date            time.Time `gorm:"column:schedule_date"`
@@ -50,6 +51,7 @@ type scheduleRow struct {
 
 const scheduleSelect = `
 SELECT cs.id, cs.student_id, s.name AS student_name, s.grade, cs.course,
+       COALESCE(ct.mode, 'one_on_one') AS course_mode,
        cs.teacher_id, st.name AS teacher_name,
        cs.schedule_date, cs.start_time, cs.end_time, cs.room, cs.color,
        cs.attendance, cs.rating, cs.note, cs.photos, cs.homework, cs.extra_attendance,
@@ -59,7 +61,8 @@ SELECT cs.id, cs.student_id, s.name AS student_name, s.grade, cs.course,
        cs.created_by, cs.created_at, cs.updated_at
 FROM course_schedules cs
 JOIN students s ON s.id = cs.student_id
-LEFT JOIN staff st ON st.id = cs.teacher_id`
+LEFT JOIN staff st ON st.id = cs.teacher_id
+LEFT JOIN course_types ct ON ct.name = cs.course`
 
 func (r *scheduleRepo) List(ctx context.Context, f biz.ScheduleFilter) ([]biz.Schedule, error) {
 	q := scheduleSelect + ` WHERE cs.status = 'active' AND cs.schedule_date BETWEEN ? AND ?`
@@ -129,19 +132,25 @@ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'active',?)`,
 	})
 }
 
-// HasConflict 判断同一学员或老师在同一时段是否已有 active 课。
-func (r *scheduleRepo) HasConflict(ctx context.Context, excludeID, studentID, teacherID, date, start, end string) (bool, error) {
+// HasConflict 判断同一学员，或同一老师在同一时段是否已有冲突课。
+// 班课允许同一老师、同一课程名在同一时段给多名学员上课。
+func (r *scheduleRepo) HasConflict(ctx context.Context, excludeID, studentID, teacherID, date, start, end, course string, classMode bool) (bool, error) {
 	// 标准重叠判定：已有课开始 < 新课后结束，且已有课结束 > 新课开始。
-	q := `SELECT COUNT(*) FROM course_schedules
-WHERE status = 'active' AND schedule_date = ? AND start_time < ? AND end_time > ? AND (student_id = ?`
+	q := `SELECT COUNT(*) FROM course_schedules cs
+LEFT JOIN course_types ct ON ct.name = cs.course
+WHERE cs.status = 'active' AND cs.schedule_date = ? AND cs.start_time < ? AND cs.end_time > ? AND (cs.student_id = ?`
 	args := []any{date, end, start, studentID}
+	allowedClass := 0
+	if classMode {
+		allowedClass = 1
+	}
 	if teacherID != "" {
-		q += ` OR teacher_id = ?`
-		args = append(args, teacherID)
+		q += ` OR (cs.teacher_id = ? AND NOT (? = 1 AND ct.mode = 'class' AND cs.course = ?))`
+		args = append(args, teacherID, allowedClass, course)
 	}
 	q += `)`
 	if excludeID != "" {
-		q += ` AND id <> ?`
+		q += ` AND cs.id <> ?`
 		args = append(args, excludeID)
 	}
 	var count int
@@ -339,6 +348,7 @@ ORDER BY name ASC`).Scan(&rows).Error
 type courseTypeRow struct {
 	ID        string
 	Name      string
+	Mode      string
 	SortOrder int
 	CreatedBy sql.NullString
 	CreatedAt time.Time
@@ -350,7 +360,7 @@ func (row courseTypeRow) toBiz() biz.CourseType {
 		createdBy = row.CreatedBy.String
 	}
 	return biz.CourseType{
-		ID: row.ID, Name: row.Name, SortOrder: row.SortOrder,
+		ID: row.ID, Name: row.Name, Mode: row.Mode, SortOrder: row.SortOrder,
 		CreatedBy: createdBy, CreatedAt: row.CreatedAt,
 	}
 }
@@ -358,7 +368,7 @@ func (row courseTypeRow) toBiz() biz.CourseType {
 func (r *scheduleRepo) ListCourseTypes(ctx context.Context) ([]biz.CourseType, error) {
 	var rows []courseTypeRow
 	err := r.db.WithContext(ctx).Raw(`
-SELECT id, name, sort_order, created_by, created_at
+SELECT id, name, mode, sort_order, created_by, created_at
 FROM course_types
 ORDER BY sort_order ASC, name ASC`).Scan(&rows).Error
 	if err != nil {
@@ -374,8 +384,23 @@ ORDER BY sort_order ASC, name ASC`).Scan(&rows).Error
 func (r *scheduleRepo) GetCourseType(ctx context.Context, id string) (*biz.CourseType, error) {
 	var rows []courseTypeRow
 	err := r.db.WithContext(ctx).Raw(`
-SELECT id, name, sort_order, created_by, created_at
+SELECT id, name, mode, sort_order, created_by, created_at
 FROM course_types WHERE id = ?`, id).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, biz.ErrCourseTypeNotFound
+	}
+	item := rows[0].toBiz()
+	return &item, nil
+}
+
+func (r *scheduleRepo) CourseTypeByName(ctx context.Context, name string) (*biz.CourseType, error) {
+	var rows []courseTypeRow
+	err := r.db.WithContext(ctx).Raw(`
+SELECT id, name, mode, sort_order, created_by, created_at
+FROM course_types WHERE name = ?`, name).Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}
@@ -395,9 +420,13 @@ func (r *scheduleRepo) CreateCourseType(ctx context.Context, item *biz.CourseTyp
 	if item.CreatedBy != "" {
 		createdBy = item.CreatedBy
 	}
+	mode := item.Mode
+	if mode == "" {
+		mode = biz.CourseModeOneOnOne
+	}
 	err := r.db.WithContext(ctx).Exec(`
-INSERT INTO course_types (id, name, sort_order, created_by)
-VALUES (?, ?, ?, ?)`, item.ID, item.Name, sortOrder, createdBy).Error
+INSERT INTO course_types (id, name, mode, sort_order, created_by)
+VALUES (?, ?, ?, ?, ?)`, item.ID, item.Name, mode, sortOrder, createdBy).Error
 	if err != nil {
 		var mysqlErr *mysql.MySQLError
 		if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
@@ -457,7 +486,7 @@ func (row scheduleRow) toBiz() biz.Schedule {
 	}
 	return biz.Schedule{
 		ID: row.ID, StudentID: row.StudentID, StudentName: row.StudentName, Grade: row.Grade,
-		Course: row.Course, TeacherID: teacherID, TeacherName: teacherName,
+		Course: row.Course, CourseMode: row.CourseMode, TeacherID: teacherID, TeacherName: teacherName,
 		Date: row.Date.Format("2006-01-02"), StartTime: start, EndTime: end,
 		Room: row.Room, Color: row.Color, Attendance: row.Attendance, Rating: row.Rating,
 		Note: row.Note, Photos: photos, Homework: homework, ExtraAttendance: extra,

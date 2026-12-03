@@ -16,6 +16,7 @@ type scheduleDTO struct {
 	StudentName     string                 `json:"student_name"`
 	Grade           string                 `json:"grade"`
 	Course          string                 `json:"course"`
+	CourseMode      string                 `json:"course_mode"`
 	TeacherID       string                 `json:"teacher_id"`
 	TeacherName     string                 `json:"teacher_name"`
 	Date            string                 `json:"date"`
@@ -59,7 +60,7 @@ func toScheduleDTO(s biz.Schedule) scheduleDTO {
 	}
 	return scheduleDTO{
 		ID: s.ID, StudentID: s.StudentID, StudentName: s.StudentName, Grade: s.Grade,
-		Course: s.Course, TeacherID: s.TeacherID, TeacherName: s.TeacherName,
+		Course: s.Course, CourseMode: s.CourseMode, TeacherID: s.TeacherID, TeacherName: s.TeacherName,
 		Date: s.Date, StartTime: s.StartTime, EndTime: s.EndTime, Room: s.Room,
 		Color: s.Color, Attendance: s.Attendance, Rating: s.Rating, Note: s.Note,
 		Photos: photos, Homework: homework, ExtraAttendance: extra,
@@ -254,6 +255,7 @@ func (s *Server) DeleteSchedule(ctx khttp.Context) error {
 type courseTypeDTO struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
+	Mode      string `json:"mode"`
 	SortOrder int    `json:"sort_order"`
 }
 
@@ -267,13 +269,14 @@ func (s *Server) ListCourseTypes(ctx khttp.Context) error {
 	}
 	out := make([]courseTypeDTO, 0, len(items))
 	for _, it := range items {
-		out = append(out, courseTypeDTO{ID: it.ID, Name: it.Name, SortOrder: it.SortOrder})
+		out = append(out, courseTypeDTO{ID: it.ID, Name: it.Name, Mode: it.Mode, SortOrder: it.SortOrder})
 	}
 	return ctx.JSON(http.StatusOK, map[string]any{"items": out})
 }
 
 type createCourseTypeRequest struct {
 	Name string `json:"name"`
+	Mode string `json:"mode"`
 }
 
 func (s *Server) CreateCourseType(ctx khttp.Context) error {
@@ -285,13 +288,13 @@ func (s *Server) CreateCourseType(ctx khttp.Context) error {
 	if err := ctx.Bind(&req); err != nil {
 		return fail(ctx, http.StatusBadRequest, "BAD_REQUEST", "请求格式错误")
 	}
-	item, err := s.schedules.CreateCourseType(ctx, staff.ID, req.Name)
+	item, err := s.schedules.CreateCourseType(ctx, staff.ID, req.Name, req.Mode)
 	if err != nil {
 		return mapScheduleError(ctx, err)
 	}
 	s.ops.Record(ctx, staff, "course_type.create", "course_type", item.ID, `{"ok":true}`)
 	return ctx.JSON(http.StatusCreated, map[string]any{
-		"course_type": courseTypeDTO{ID: item.ID, Name: item.Name, SortOrder: item.SortOrder},
+		"course_type": courseTypeDTO{ID: item.ID, Name: item.Name, Mode: item.Mode, SortOrder: item.SortOrder},
 	})
 }
 

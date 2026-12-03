@@ -13,6 +13,7 @@ import {
   gradeLabels,
   lessonMinutes,
   useSchedule,
+  type CourseMode,
   type CourseType,
   type ScheduleLesson,
 } from "../../composables/schedule";
@@ -61,6 +62,7 @@ const showAdd = ref(false);
 const showManage = ref(false);
 const saving = ref(false);
 const newTypeName = ref("");
+const newTypeMode = ref<CourseMode>("one_on_one");
 const typeSaving = ref(false);
 const students = ref<StudentOption[]>([]);
 const pickGroup = ref("");
@@ -126,6 +128,40 @@ const dayLessons = computed(() =>
     .filter((lesson) => lesson.weekday === selectedDay.value)
     .sort((a, b) => a.start.localeCompare(b.start)),
 );
+
+interface DayGroup {
+  key: string;
+  start: string;
+  end: string;
+  course: string;
+  courseMode: string;
+  lessons: ScheduleLesson[];
+}
+
+const dayGroups = computed<DayGroup[]>(() => {
+  const map = new Map<string, DayGroup>();
+  for (const lesson of dayLessons.value) {
+    const key = `${lesson.start}-${lesson.end}-${lesson.course}`;
+    const existing = map.get(key);
+    if (existing) existing.lessons.push(lesson);
+    else
+      map.set(key, {
+        key,
+        start: lesson.start,
+        end: lesson.end,
+        course: lesson.course,
+        courseMode: lesson.courseMode,
+        lessons: [lesson],
+      });
+  }
+  return Array.from(map.values()).sort((a, b) => a.start.localeCompare(b.start));
+});
+
+const expandedGroup = ref("");
+
+function toggleGroup(key: string): void {
+  expandedGroup.value = expandedGroup.value === key ? "" : key;
+}
 
 const totalMinutes = computed(() =>
   weekLessons.value.reduce((sum, lesson) => sum + lessonMinutes(lesson), 0),
@@ -213,6 +249,7 @@ function openAdd(): void {
 
 function openManage(): void {
   newTypeName.value = "";
+  newTypeMode.value = "one_on_one";
   showManage.value = true;
 }
 
@@ -224,7 +261,7 @@ async function addCourseType(): Promise<void> {
   }
   typeSaving.value = true;
   try {
-    const item = await createCourseType(name);
+    const item = await createCourseType(name, newTypeMode.value);
     newTypeName.value = "";
     if (!form.value.course) form.value.course = item.name;
     uni.showToast({ title: "课程类型已添加", icon: "success" });
@@ -414,40 +451,71 @@ async function submit(): Promise<void> {
       <text class="section-hint">{{ dayLessons.length }} 节 · 点课程查看详情</text>
     </view>
 
-    <view v-if="dayLessons.length === 0" class="empty">
+    <view v-if="dayGroups.length === 0" class="empty">
       <text class="empty-mark">—</text>
       <text class="empty-title">这天还没有排课</text>
       <text class="empty-sub">点右上角「添加课程」安排一节课</text>
     </view>
 
     <view v-else class="lesson-list">
-      <view
-        v-for="lesson in dayLessons"
-        :key="lesson.id"
-        class="lesson"
-        hover-class="lesson--pressed"
-        @tap="openLesson(lesson)"
-      >
-        <view class="lesson-time">
-          <text class="time-start">{{ lesson.start }}</text>
-          <text class="time-end">{{ lesson.end }}</text>
-        </view>
-        <view class="lesson-rule" :style="{ backgroundColor: colorHex[lesson.color] || colorHex.teal }" />
-        <view class="lesson-body">
-          <view class="lesson-top">
-            <text class="student">{{ lesson.studentName }}</text>
-            <text class="course" :class="{ 'course--unknown': !isKnownCourse(lesson.course) }">
-              {{ isKnownCourse(lesson.course) ? lesson.course : "未知课程" }}
-            </text>
+      <view v-for="group in dayGroups" :key="group.key" class="lesson-group">
+        <view
+          class="lesson"
+          hover-class="lesson--pressed"
+          @tap="group.lessons.length > 1 ? toggleGroup(group.key) : openLesson(group.lessons[0])"
+        >
+          <view class="lesson-time">
+            <text class="time-start">{{ group.start }}</text>
+            <text class="time-end">{{ group.end }}</text>
           </view>
-          <text class="lesson-meta">{{ lesson.teacher }} · {{ lesson.room }} · {{ gradeLabels[lesson.grade] || lesson.grade }}</text>
-          <text v-if="!isKnownCourse(lesson.course)" class="lesson-warn">课程类型已删除，点进详情重新选择</text>
-          <view class="lesson-foot">
+          <view class="lesson-rule" :style="{ backgroundColor: colorHex[group.lessons[0].color] || colorHex.teal }" />
+          <view class="lesson-body">
+            <view class="lesson-top">
+              <text class="student">
+                {{ group.lessons.length > 1 ? `${group.lessons.length} 位学员` : group.lessons[0].studentName }}
+              </text>
+              <text class="course" :class="{ 'course--unknown': !isKnownCourse(group.course) }">
+                {{ isKnownCourse(group.course) ? group.course : "未知课程" }}
+              </text>
+            </view>
+            <view class="lesson-tags">
+              <text v-if="group.courseMode === 'class'" class="mode-tag">班课</text>
+              <text v-else class="mode-tag mode-tag--one">一对一</text>
+            </view>
+            <text class="lesson-meta">
+              {{ group.lessons[0].teacher }} · {{ group.lessons[0].room }} ·
+              {{ gradeLabels[group.lessons[0].grade] || group.lessons[0].grade }}
+            </text>
+            <text v-if="!isKnownCourse(group.course)" class="lesson-warn">课程类型已删除，点进详情重新选择</text>
+            <view class="lesson-foot">
+              <view v-if="group.lessons.length === 1" class="status" :class="`status--${group.lessons[0].attendance}`">
+                <view class="status-dot" />
+                <text>{{ statusLabels[group.lessons[0].attendance] }}</text>
+              </view>
+              <text v-else class="group-hint">
+                {{ expandedGroup === group.key ? "收起名单" : "点开查看名单" }}
+              </text>
+              <text class="remain">{{ group.lessons.length > 1 ? "同班同时段" : `余 ${group.lessons[0].remainingHours} 课时` }}</text>
+            </view>
+          </view>
+        </view>
+
+        <view v-if="group.lessons.length > 1 && expandedGroup === group.key" class="group-list">
+          <view
+            v-for="lesson in group.lessons"
+            :key="lesson.id"
+            class="group-row"
+            hover-class="group-row--pressed"
+            @tap.stop="openLesson(lesson)"
+          >
+            <view class="group-main">
+              <text class="group-name">{{ lesson.studentName }}</text>
+              <text class="group-grade">{{ gradeLabels[lesson.grade] || lesson.grade }}</text>
+            </view>
             <view class="status" :class="`status--${lesson.attendance}`">
               <view class="status-dot" />
               <text>{{ statusLabels[lesson.attendance] }}</text>
             </view>
-            <text class="remain">余 {{ lesson.remainingHours }} 课时</text>
           </view>
         </view>
       </view>
@@ -550,6 +618,16 @@ async function submit(): Promise<void> {
           <text class="close" @tap="showManage = false">关闭</text>
         </view>
         <text class="sheet-note">仅负责人可维护。删除后，已排课程会变成「未知课程」，需要老师逐节重新选择。</text>
+        <view class="mode-pick">
+          <text class="mode-label">授课形式</text>
+          <view class="mode-chips">
+            <text class="mode-chip" :class="{ on: newTypeMode === 'one_on_one' }" @tap="newTypeMode = 'one_on_one'">一对一</text>
+            <text class="mode-chip" :class="{ on: newTypeMode === 'class' }" @tap="newTypeMode = 'class'">班课</text>
+          </view>
+        </view>
+        <text class="mode-hint">
+          {{ newTypeMode === "class" ? "班课：同一老师、同一课程名在同一时段可以排多名学员。" : "一对一：同一老师同一时段只能排一名学员。" }}
+        </text>
         <view class="type-add">
           <input
             v-model="newTypeName"
@@ -569,7 +647,12 @@ async function submit(): Promise<void> {
           <view v-for="item in state.courseTypes" :key="item.id" class="type-item">
             <view class="type-copy">
               <text class="type-name">{{ item.name }}</text>
-              <text class="type-sub">排序 {{ item.sortOrder }}</text>
+              <text class="type-sub">
+                <text class="type-mode" :class="{ 'type-mode--class': item.mode === 'class' }">
+                  {{ item.mode === "class" ? "班课" : "一对一" }}
+                </text>
+                排序 {{ item.sortOrder }}
+              </text>
             </view>
             <text class="type-del" @tap="removeCourseType(item)">删除</text>
           </view>
@@ -876,6 +959,111 @@ async function submit(): Promise<void> {
   align-items: center;
   justify-content: space-between;
   margin-top: 12rpx;
+}
+
+.lesson-tags {
+  display: flex;
+  gap: 8rpx;
+  margin-top: 8rpx;
+}
+
+.mode-tag {
+  padding: 2rpx 10rpx;
+  border: 1rpx solid rgba(15, 118, 110, 0.4);
+  border-radius: 4rpx;
+  font-size: 18rpx;
+  letter-spacing: 1rpx;
+  color: $hm-primary-strong;
+}
+
+.mode-tag--one {
+  border-color: rgba(34, 48, 42, 0.18);
+  color: rgba(34, 48, 42, 0.55);
+}
+
+.group-hint {
+  font-size: 20rpx;
+  color: $hm-primary-strong;
+}
+
+.lesson-group {
+  margin-bottom: 18rpx;
+}
+
+.group-list {
+  margin: 0 2rpx;
+  border: 1rpx solid rgba(34, 48, 42, 0.1);
+  border-top: 0;
+  background: rgba(255, 255, 255, 0.5);
+}
+
+.group-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 72rpx;
+  padding: 14rpx 22rpx;
+  border-top: 1rpx solid rgba(34, 48, 42, 0.08);
+}
+
+.group-row--pressed {
+  background: rgba(15, 118, 110, 0.05);
+}
+
+.group-main {
+  display: flex;
+  align-items: baseline;
+  gap: 12rpx;
+  min-width: 0;
+}
+
+.group-name {
+  font-size: 26rpx;
+  color: $hm-ink;
+}
+
+.group-grade {
+  font-size: 20rpx;
+  color: rgba(34, 48, 42, 0.45);
+}
+
+.mode-pick {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 18rpx;
+}
+
+.mode-label {
+  font-size: 24rpx;
+  color: $hm-ink;
+}
+
+.mode-chips {
+  display: flex;
+  gap: 12rpx;
+}
+
+.mode-chip {
+  padding: 8rpx 24rpx;
+  border: 1rpx solid rgba(34, 48, 42, 0.18);
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  color: rgba(34, 48, 42, 0.6);
+}
+
+.mode-chip.on {
+  border-color: $hm-primary-strong;
+  background: $hm-primary-strong;
+  color: #fff;
+}
+
+.mode-hint {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 20rpx;
+  line-height: 1.5;
+  color: rgba(34, 48, 42, 0.45);
 }
 
 .status {
@@ -1259,6 +1447,19 @@ async function submit(): Promise<void> {
   margin-top: 4rpx;
   font-size: 19rpx;
   color: rgba(34, 48, 42, 0.4);
+}
+
+.type-mode {
+  margin-right: 10rpx;
+  padding: 1rpx 8rpx;
+  border: 1rpx solid rgba(34, 48, 42, 0.16);
+  border-radius: 4rpx;
+  color: rgba(34, 48, 42, 0.55);
+}
+
+.type-mode--class {
+  border-color: rgba(15, 118, 110, 0.35);
+  color: $hm-primary-strong;
 }
 
 .type-del {

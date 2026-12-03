@@ -53,7 +53,7 @@ func (f *fakeScheduleRepo) ListTeachers(context.Context) ([]ScheduleTeacher, err
 	return nil, nil
 }
 
-func (f *fakeScheduleRepo) HasConflict(context.Context, string, string, string, string, string, string) (bool, error) {
+func (f *fakeScheduleRepo) HasConflict(context.Context, string, string, string, string, string, string, string, bool) (bool, error) {
 	return f.conflict, nil
 }
 
@@ -77,6 +77,16 @@ func (f *fakeScheduleRepo) GetCourseType(_ context.Context, id string) (*CourseT
 	}
 	copy := *it
 	return &copy, nil
+}
+
+func (f *fakeScheduleRepo) CourseTypeByName(_ context.Context, name string) (*CourseType, error) {
+	for _, it := range f.courseTypes {
+		if it.Name == name {
+			copy := *it
+			return &copy, nil
+		}
+	}
+	return nil, ErrCourseTypeNotFound
 }
 
 func (f *fakeScheduleRepo) CreateCourseType(_ context.Context, item *CourseType) error {
@@ -227,18 +237,27 @@ func TestValidateSchedulePhotosLimit(t *testing.T) {
 func TestCourseTypeCreateAndDelete(t *testing.T) {
 	repo := newFakeScheduleRepo()
 	uc := NewScheduleUsecase(repo)
-	created, err := uc.CreateCourseType(context.Background(), "staff-1", " 数学一对一 ")
+	created, err := uc.CreateCourseType(context.Background(), "staff-1", " 数学一对一 ", "")
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	if created.Name != "数学一对一" {
 		t.Fatalf("unexpected name: %q", created.Name)
 	}
-	if _, err := uc.CreateCourseType(context.Background(), "staff-1", "数学一对一"); !errors.Is(err, ErrCourseTypeExists) {
+	if created.Mode != CourseModeOneOnOne {
+		t.Fatalf("unexpected mode: %q", created.Mode)
+	}
+	if _, err := uc.CreateCourseType(context.Background(), "staff-1", "数学一对一", ""); !errors.Is(err, ErrCourseTypeExists) {
 		t.Fatalf("want ErrCourseTypeExists, got %v", err)
 	}
-	if _, err := uc.CreateCourseType(context.Background(), "staff-1", "  "); !errors.Is(err, ErrInvalidCourseType) {
+	if _, err := uc.CreateCourseType(context.Background(), "staff-1", "  ", ""); !errors.Is(err, ErrInvalidCourseType) {
 		t.Fatalf("want ErrInvalidCourseType, got %v", err)
+	}
+	if _, err := uc.CreateCourseType(context.Background(), "staff-1", "物理班", CourseModeClass); err != nil {
+		t.Fatalf("create class: %v", err)
+	}
+	if _, err := uc.CreateCourseType(context.Background(), "staff-1", "坏模式", "group"); !errors.Is(err, ErrInvalidCourseType) {
+		t.Fatalf("want ErrInvalidCourseType for bad mode, got %v", err)
 	}
 	if err := uc.DeleteCourseType(context.Background(), created.ID); err != nil {
 		t.Fatalf("delete: %v", err)

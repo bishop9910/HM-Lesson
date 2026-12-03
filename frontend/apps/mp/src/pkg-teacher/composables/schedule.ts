@@ -5,6 +5,7 @@ import { ApiError, request } from "@/utils/request";
 export type AttendanceStatus = "pending" | "present" | "leave" | "absent";
 export type HomeworkStatus = "pending" | "submitted" | "reviewed";
 export type Rating = "" | "excellent" | "good" | "improve";
+export type CourseMode = "one_on_one" | "class";
 
 export interface HomeworkItem {
   id: string;
@@ -25,6 +26,7 @@ export interface ScheduleLesson {
   studentName: string;
   grade: string;
   course: string;
+  courseMode: CourseMode;
   teacherId: string;
   teacher: string;
   date: string; // YYYY-MM-DD
@@ -53,6 +55,7 @@ export interface ScheduleTeacher {
 export interface CourseType {
   id: string;
   name: string;
+  mode: CourseMode;
   sortOrder: number;
 }
 
@@ -62,6 +65,7 @@ interface ScheduleDTO {
   student_name: string;
   grade: string;
   course: string;
+  course_mode?: CourseMode;
   teacher_id: string;
   teacher_name: string;
   date: string;
@@ -115,6 +119,7 @@ function mapLesson(dto: ScheduleDTO): ScheduleLesson {
     studentName: dto.student_name,
     grade: dto.grade,
     course: dto.course,
+    courseMode: dto.course_mode === "class" ? "class" : "one_on_one",
     teacherId: dto.teacher_id || "",
     teacher: dto.teacher_name || "",
     date: dto.date,
@@ -139,6 +144,7 @@ function mapLesson(dto: ScheduleDTO): ScheduleLesson {
 interface CourseTypeDTO {
   id: string;
   name: string;
+  mode?: CourseMode;
   sort_order: number;
 }
 
@@ -190,6 +196,7 @@ export function useSchedule() {
       state.courseTypes = res.items.map((item) => ({
         id: item.id,
         name: item.name,
+        mode: item.mode === "class" ? "class" : "one_on_one",
         sortOrder: item.sort_order,
       }));
     } catch {
@@ -197,13 +204,14 @@ export function useSchedule() {
     }
   }
 
-  async function createCourseType(name: string): Promise<CourseType> {
-    const res = await request<{ course_type: CourseTypeDTO }>("/api/v1/course-types", "POST", { name });
+  async function createCourseType(name: string, mode: CourseMode): Promise<CourseType> {
+    const res = await request<{ course_type: CourseTypeDTO }>("/api/v1/course-types", "POST", { name, mode });
     const item = {
       id: res.course_type.id,
       name: res.course_type.name,
+      mode: res.course_type.mode === "class" ? "class" : "one_on_one",
       sortOrder: res.course_type.sort_order,
-    };
+    } as CourseType;
     state.courseTypes.push(item);
     state.courseTypes.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
     return item;

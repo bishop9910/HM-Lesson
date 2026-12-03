@@ -78,7 +78,8 @@ submission: 每次重交 version+1，历史保留
 ## 7. 排课表
 
 - 独立 `course_schedules`：学员、课程、老师、日期、起止、教室、颜色、点名、评分、备注、照片、作业、补记。
-- 课程类型独立 `course_types`：owner 可新增/删除；删除只删字典行，历史排课保留课程名，前端显示「未知课程」并可重选。`GET/POST /course-types`、`DELETE /course-types/{id}`。
+- 课程类型独立 `course_types`：owner 可新增/删除，创建时选授课形式 `mode`（`one_on_one`/`class`）；删除只删字典行，历史排课保留课程名，前端显示「未知课程」并可重选。`GET/POST /course-types`、`DELETE /course-types/{id}`。
+- 排课冲突：同一学员永远冲突；同一老师默认冲突，但同一时段、同一课程名的班课可排多名学员（按课程类型的 `mode` 判定）。
 - 周视图按 `from/to` 拉取，可按老师、课程类型（`course`）、学员分组（`group`）筛选；`GET /schedules/teachers` 返回可选老师。
 - 新建支持 `repeat_weeks`（1–8），整批冲突则全部拒绝（409 `SCHEDULE_CONFLICT`）。
 - 点名状态：`pending/present/leave/absent`；`present` 触发扣课时；改回请假不自动退课时。
