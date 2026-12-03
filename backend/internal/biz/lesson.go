@@ -73,6 +73,8 @@ type LessonRepo interface {
 	ListLedger(ctx context.Context, studentID string, from, to *time.Time) ([]LedgerEntry, error)
 	// ApplyLedger 在事务内锁定账户行、追加流水并更新缓存余额；余额不足时返回 ErrInsufficientHours。
 	ApplyLedger(ctx context.Context, entry *LedgerEntry) (*LessonAccount, error)
+	// DeleteAccount 物理删除学员课时账户与全部流水（仅 owner，用于清理误建数据）。
+	DeleteAccount(ctx context.Context, studentID string) error
 }
 
 // LessonUsecase 编排课时充值、调整与查询。
@@ -147,6 +149,15 @@ func (uc *LessonUsecase) Adjust(ctx context.Context, studentID, operatorID strin
 		OperatorID: operatorID,
 	}
 	return uc.repo.ApplyLedger(ctx, entry)
+}
+
+// DeleteAccount 物理删除学员课时账户与全部流水；仅 owner，删除前必须二次确认。
+func (uc *LessonUsecase) DeleteAccount(ctx context.Context, studentID string) error {
+	studentID = strings.TrimSpace(studentID)
+	if studentID == "" {
+		return ErrLessonAccountNotFound
+	}
+	return uc.repo.DeleteAccount(ctx, studentID)
 }
 
 func trimReason(reason string) string {

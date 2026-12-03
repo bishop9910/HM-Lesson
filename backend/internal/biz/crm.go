@@ -429,13 +429,13 @@ func derefString(v *string) string {
 	return *v
 }
 
-// DeleteStudent 物理删除学员档案（仅 owner）。
+// DeleteStudent 物理删除学员档案（owner / assistant 均可，需二次确认）。
 //
 // 删除会解除该学员与家长的全部绑定：家长随即进入“未绑定”状态（若已无在读学员则置 disabled），
 // 之后可被直接删除或重新绑定新学员。学员若有课时流水，必须由调用方显式 force 才会连同流水一起删除，
 // 避免误删账目；前端因此需要二次确认。
 func (uc *CRMUsecase) DeleteStudent(ctx context.Context, actor *Staff, studentID string, force bool) (StudentDeleteStats, error) {
-	if actor == nil || actor.Role != RoleOwner {
+	if actor == nil || (actor.Role != RoleOwner && actor.Role != RoleAssistant) {
 		return StudentDeleteStats{}, ErrForbidden
 	}
 	stats, err := uc.repo.StudentDeleteStats(ctx, studentID)

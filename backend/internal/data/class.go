@@ -300,6 +300,21 @@ func (r *classRepo) DeleteSession(ctx context.Context, sessionID string) error {
 	return nil
 }
 
+func (r *classRepo) DeleteClass(ctx context.Context, classID string) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, statement := range []string{
+			`DELETE FROM class_members WHERE class_id = ?`,
+			`DELETE FROM class_sessions WHERE class_id = ?`,
+			`DELETE FROM classes WHERE id = ?`,
+		} {
+			if err := tx.Exec(statement, classID).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 func dateOrNull(t *time.Time) any {
 	if t == nil {
 		return nil

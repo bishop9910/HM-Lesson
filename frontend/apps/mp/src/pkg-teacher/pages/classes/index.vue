@@ -384,6 +384,33 @@ async function archiveClass(item: ClassItem): Promise<void> {
   }
 }
 
+async function deleteClass(): Promise<void> {
+  if (!detail.value || detailBusy.value) return;
+  const current = detail.value.class;
+  const confirmed = await new Promise<boolean>((resolve) => {
+    uni.showModal({
+      title: "删除班级",
+      content: `删除「${current.name}」会同时删除成员与全部上课记录，且无法恢复。`,
+      confirmText: "删除",
+      confirmColor: "#b3261e",
+      success: (res) => resolve(res.confirm),
+      fail: () => resolve(false),
+    });
+  });
+  if (!confirmed) return;
+  detailBusy.value = true;
+  try {
+    await request(`/api/v1/classes/${current.id}`, "DELETE");
+    uni.showToast({ title: "已删除", icon: "none" });
+    closeDetail();
+    await load();
+  } catch (err) {
+    uni.showToast({ title: err instanceof ApiError ? err.message : "删除失败", icon: "none" });
+  } finally {
+    detailBusy.value = false;
+  }
+}
+
 onShow(() => {
   void load();
 });
@@ -478,6 +505,7 @@ onShow(() => {
           <view class="row-actions">
             <view v-if="detail.class.status === 'active'" class="btn small" @tap="openPick">加入学员</view>
             <view v-if="detail.class.status === 'active'" class="btn small primary" @tap="openSession">记一次课</view>
+            <view class="btn small danger" @tap="deleteClass">删除班级</view>
           </view>
 
           <text class="section">成员 {{ activeMembers.length }}</text>
@@ -629,6 +657,12 @@ onShow(() => {
 
 .btn.disabled {
   opacity: 0.5;
+}
+
+.btn.danger {
+  color: $hm-danger;
+  border-color: rgba(179, 38, 30, 0.35);
+  background: rgba(179, 38, 30, 0.04);
 }
 
 .card {

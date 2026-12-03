@@ -13,6 +13,12 @@ type fakeLessonRepo struct {
 	applied    *LedgerEntry
 	applyErr   error
 	listLedger []string
+	deleted    string
+}
+
+func (f *fakeLessonRepo) DeleteAccount(_ context.Context, studentID string) error {
+	f.deleted = studentID
+	return nil
 }
 
 func (f *fakeLessonRepo) ListAccounts(context.Context) ([]LessonAccount, error) {

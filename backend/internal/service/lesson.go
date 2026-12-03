@@ -122,6 +122,24 @@ func (s *Server) GetLessonAccount(ctx khttp.Context) error {
 	})
 }
 
+// DeleteLessonAccount 删除学员课时账户与全部流水（仅 owner，用于清理误建数据）。
+func (s *Server) DeleteLessonAccount(ctx khttp.Context) error {
+	staff, err := s.requireStaff(ctx, true)
+	if err != nil {
+		return err
+	}
+	uc, err := s.requireLessons(ctx)
+	if err != nil {
+		return err
+	}
+	id := ctx.Vars().Get("studentID")
+	if err := uc.DeleteAccount(ctx, id); err != nil {
+		return mapLessonError(ctx, err)
+	}
+	s.ops.Record(ctx, staff, "lesson_account.delete", "student", id, `{}`)
+	return ctx.JSON(http.StatusOK, map[string]any{"ok": true})
+}
+
 type lessonHoursRequest struct {
 	Hours      float64 `json:"hours"`
 	DeltaHours float64 `json:"delta_hours"`

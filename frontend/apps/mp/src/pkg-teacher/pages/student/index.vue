@@ -689,7 +689,7 @@ async function deleteStudent(): Promise<void> {
         <view v-else class="hint">生成 6 位一次性绑定码，交给家长完成绑定或加绑第二个孩子。</view>
       </view>
 
-      <view v-if="session.isOwner" class="section danger">
+      <view class="section danger">
         <text class="section-title">危险操作</text>
         <text class="hint">删除学员档案会同时解除家长绑定，家长随后可被删除或重新绑定新学员。</text>
         <button class="danger-btn" :loading="deleting" @click="deleteStudent">删除学员档案</button>

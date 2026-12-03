@@ -24,14 +24,17 @@ func (s *stubDeleteCRM) DeleteStudent(_ context.Context, studentID string) error
 	return nil
 }
 
-func TestDeleteStudentRequiresOwner(t *testing.T) {
+func TestDeleteStudentAllowsAssistant(t *testing.T) {
 	repo := &stubDeleteCRM{}
 	uc := NewCRMUsecase(repo, nil)
-	if _, err := uc.DeleteStudent(context.Background(), &Staff{Role: RoleAssistant}, "s1", true); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("assistant should be rejected, got %v", err)
+	if _, err := uc.DeleteStudent(context.Background(), &Staff{Role: RoleAssistant}, "s1", true); err != nil {
+		t.Fatalf("assistant should be allowed, got %v", err)
 	}
-	if repo.statsCall != 0 || repo.deleted != "" {
-		t.Fatalf("repo must not be touched: %+v", repo)
+	if repo.deleted != "s1" {
+		t.Fatalf("repo.DeleteStudent not called: %q", repo.deleted)
+	}
+	if _, err := uc.DeleteStudent(context.Background(), nil, "s1", true); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("nil actor should be rejected, got %v", err)
 	}
 }
 

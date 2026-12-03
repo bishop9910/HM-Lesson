@@ -255,6 +255,23 @@ func (s *Server) ArchiveClass(ctx khttp.Context) error {
 	return ctx.JSON(http.StatusOK, map[string]any{"ok": true})
 }
 
+// DeleteClass 物理删除班级（成员与上课记录一并删除）。
+func (s *Server) DeleteClass(ctx khttp.Context) error {
+	actor, err := s.requireStaff(ctx, false)
+	if err != nil {
+		return err
+	}
+	if err := s.requireClasses(ctx); err != nil {
+		return err
+	}
+	id := ctx.Vars().Get("id")
+	if err := s.classes.Delete(ctx, id); err != nil {
+		return mapClassError(ctx, err)
+	}
+	s.ops.Record(ctx, actor, "class.delete", "class", id, `{}`)
+	return ctx.JSON(http.StatusOK, map[string]any{"ok": true})
+}
+
 type classMembersRequest struct {
 	StudentIDs []string `json:"student_ids"`
 }

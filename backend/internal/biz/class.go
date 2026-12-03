@@ -112,6 +112,7 @@ type ClassRepo interface {
 	ListSessions(ctx context.Context, classID string) ([]ClassSession, error)
 	CreateSession(ctx context.Context, session *ClassSession) error
 	DeleteSession(ctx context.Context, sessionID string) error
+	DeleteClass(ctx context.Context, classID string) error
 }
 
 // ClassUsecase 班课用例。
@@ -224,6 +225,18 @@ func (uc *ClassUsecase) Archive(ctx context.Context, classID string) error {
 	}
 	class.Status = ClassArchived
 	return uc.repo.UpdateClass(ctx, class)
+}
+
+// Delete 物理删除班级，连同成员与上课记录；课表 course_schedules 不自动删除。
+func (uc *ClassUsecase) Delete(ctx context.Context, classID string) error {
+	classID = strings.TrimSpace(classID)
+	if classID == "" {
+		return ErrClassNotFound
+	}
+	if _, err := uc.repo.GetClass(ctx, classID); err != nil {
+		return err
+	}
+	return uc.repo.DeleteClass(ctx, classID)
 }
 
 // Members 班级成员。

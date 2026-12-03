@@ -174,6 +174,33 @@ async function adjust(): Promise<void> {
   }
 }
 
+async function deleteAccount(): Promise<void> {
+  if (!selected.value) return;
+  const target = selected.value;
+  const confirmed = await new Promise<boolean>((resolve) => {
+    uni.showModal({
+      title: "删除课时账户",
+      content: `删除 ${target.student_name} 的课时账户会同时清除全部充值/消课流水，且无法恢复。`,
+      confirmText: "删除",
+      confirmColor: "#b3261e",
+      success: (res) => resolve(res.confirm),
+      fail: () => resolve(false),
+    });
+  });
+  if (!confirmed) return;
+  saving.value = true;
+  try {
+    await request(`/api/v1/lesson-accounts/${target.student_id}`, "DELETE");
+    uni.showToast({ title: "已删除", icon: "none" });
+    close();
+    await load();
+  } catch (e) {
+    uni.showToast({ title: e instanceof ApiError ? e.message : "删除失败", icon: "none" });
+  } finally {
+    saving.value = false;
+  }
+}
+
 function fmt(iso: string): string {
   const d = new Date(iso);
   return `${d.getMonth() + 1}月${d.getDate()}日 ${`${d.getHours()}`.padStart(2, "0")}:${`${d.getMinutes()}`.padStart(2, "0")}`;
@@ -298,6 +325,7 @@ onShow(() => {
         <button class="btn" :loading="saving" @tap="purchase">充值</button>
         <button class="btn ghost" :loading="saving" @tap="adjust">调整</button>
       </view>
+      <button class="btn danger" :loading="saving" @tap="deleteAccount">删除课时账户</button>
 
       <text class="card-title">最近流水</text>
       <view v-if="ledger.length === 0" class="hint small">还没有流水</view>
@@ -414,6 +442,7 @@ onShow(() => {
 .sheet-actions { display: flex; margin-top: 22rpx; }
 .btn { background: $hm-primary; color: #fff; font-size: 26rpx; border-radius: 12rpx; margin-right: 16rpx; padding: 0 32rpx; }
 .btn.ghost { background: transparent; color: $hm-primary; border: 1rpx solid $hm-primary; }
+.btn.danger { width: 100%; margin: 12rpx 0 0; background: rgba(179, 38, 30, 0.06); color: $hm-danger; border: 1rpx solid rgba(179, 38, 30, 0.35); }
 .card-title { display: block; font-size: 26rpx; font-weight: 600; margin-top: 30rpx; }
 .ledger-row { border-top: 1rpx solid $hm-rule; padding: 16rpx 0; display: flex; flex-wrap: wrap; align-items: baseline; }
 .ledger-type { font-size: 24rpx; width: 90rpx; }

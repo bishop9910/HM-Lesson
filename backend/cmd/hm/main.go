@@ -190,6 +190,7 @@ func main() {
 	router.GET("/api/v1/lesson-accounts/{studentID}", authSrv.GetLessonAccount)
 	router.POST("/api/v1/lesson-accounts/{studentID}/purchase", authSrv.PurchaseLessonHours)
 	router.POST("/api/v1/lesson-accounts/{studentID}/adjust", authSrv.AdjustLessonHours)
+	router.DELETE("/api/v1/lesson-accounts/{studentID}", authSrv.DeleteLessonAccount)
 	router.GET("/api/v1/lesson-ledger", authSrv.ListLessonLedger)
 	router.GET("/api/v1/portal/lesson-account", authSrv.PortalLessonAccount)
 
@@ -232,6 +233,7 @@ func main() {
 	router.GET("/api/v1/classes/{id}", authSrv.GetClass)
 	router.PATCH("/api/v1/classes/{id}", authSrv.UpdateClass)
 	router.POST("/api/v1/classes/{id}/archive", authSrv.ArchiveClass)
+	router.DELETE("/api/v1/classes/{id}", authSrv.DeleteClass)
 	router.POST("/api/v1/classes/{id}/members", authSrv.AddClassMembers)
 	router.DELETE("/api/v1/classes/{id}/members/{studentID}", authSrv.RemoveClassMember)
 	router.POST("/api/v1/classes/{id}/sessions", authSrv.CreateClassSession)

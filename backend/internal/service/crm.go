@@ -282,9 +282,9 @@ func splitCSV(raw string) []string {
 	return out
 }
 
-// DeleteStudent 物理删除学员档案（仅 owner）。学员有课时流水时必须带 force=1 二次确认。
+// DeleteStudent 物理删除学员档案（owner / assistant）。学员有课时流水时必须带 force=1 二次确认。
 func (s *Server) DeleteStudent(ctx khttp.Context) error {
-	actor, err := s.requireStaff(ctx, true)
+	actor, err := s.requireStaff(ctx, false)
 	if err != nil {
 		return err
 	}

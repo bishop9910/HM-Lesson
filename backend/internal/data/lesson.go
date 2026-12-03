@@ -185,6 +185,22 @@ func (r *lessonRepo) ApplyLedger(ctx context.Context, entry *biz.LedgerEntry) (*
 	return r.GetAccount(ctx, entry.StudentID)
 }
 
+func (r *lessonRepo) DeleteAccount(ctx context.Context, studentID string) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(`DELETE FROM lesson_ledger WHERE student_id = ?`, studentID).Error; err != nil {
+			return err
+		}
+		res := tx.Exec(`DELETE FROM lesson_accounts WHERE student_id = ?`, studentID)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return biz.ErrLessonAccountNotFound
+		}
+		return nil
+	})
+}
+
 func scanLessonAccount(rows interface{ Scan(...any) error }) (*biz.LessonAccount, error) {
 	var (
 		id, name, grade, status  string
