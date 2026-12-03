@@ -46,6 +46,8 @@
 
 ### 2.4 预约、课时与排课
 
+> 第一版至今：家长自助预约未启用，`slots`/`bookings` 停写、只读；排课以 `course_schedules` 为准。
+
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
 | `slots` | id, staff_id, start_at, end_at, status(open/locked/completed/cancelled), note | 老师开放时段 |

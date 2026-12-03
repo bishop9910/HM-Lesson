@@ -24,9 +24,11 @@
 | `probe-work7.mjs` | 资料年级/audience 命中、归档后门户计数 | 9/9 |
 | `probe-recording-write.mjs` | 录播自主提交、教师反馈、删除权限、409 | 12/12 |
 | `probe-m10-delete.mjs` | 家长删除待反馈、已反馈 409、教师删除 | 13/13 |
+| 1.9.0 预约改造临时探针 | 教师排课 201、家长 `GET /portal/schedules` 200 且日期正确、`POST /portal/bookings` 404、清理 200 | 通过 |
 | `/healthz` | `{"status":"ok","version":"1.9.0"}` | 通过 |
 
 - 测试数据均在脚本 `finally` 或用例末尾清理；学员有课时流水时用 `?force=1`。
+- 2026-12-03 上线前再次通过 system SQL 清空业务数据：students/guardians/course_schedules/tasks/materials/slots/bookings 等全部为 0，只保留 staff 2、资料分类 6、可见性 24、迁移 18、audit_logs 1。
 - SQL 控制台批量清理必须 `DELETE ... WHERE 1=1`。
 
 ## 3. 微信开发者工具走查

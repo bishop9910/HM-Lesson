@@ -21,7 +21,7 @@
 | 存储 | 生产 COS/fileID；本地 MinIO |
 | 小程序 | `frontend/apps/mp`，构建产物 `dist/build/mp-weixin`，AppID `wxc675e12f2b7cef7a` |
 | 线上域名 | 临时公网 `https://hm-lesson-353410-10-1540142477.sh.run.tcloudbase.com`（仅联调，上线关闭） |
-| 生产数据 | 仅 owner、`system`、6 资料分类、24 可见性矩阵、18 条迁移记录 |
+| 生产数据 | 2026-12-03 已清空业务数据；仅 owner、`system`、6 资料分类、24 可见性矩阵、18 条迁移记录 |
 
 ## 3. 本地启动与验证
 
@@ -60,7 +60,8 @@ pkg/                    # authz、wx、notify、storage、xlsx、idgen
 - 认证/成员/家长审批/门户/导入
 - 学员（含跟进、绑定码、家长账号、录播服务、学情、作业汇总/档案）
 - 任务/模板/批阅/作业档案、录播提交
-- 预约/时段/课时/排课表
+- 排课表（教师端 CRUD）与家长只读课表 `GET /portal/schedules`
+- 历史预约/时段（第一版至今停写、只读）、课时
 - 资料分类/资料/audience/下载
 - 通知/回执/导出、班课、看板、系统维护
 
