@@ -101,6 +101,39 @@ func (s *Server) ListSchedules(ctx khttp.Context) error {
 	return ctx.JSON(http.StatusOK, map[string]any{"items": out})
 }
 
+// PortalSchedules 家长只读周课表：按学员返回课程安排，不再走预约。
+func (s *Server) PortalSchedules(ctx khttp.Context) error {
+	gid, err := s.requireGuardian(ctx)
+	if err != nil {
+		return err
+	}
+	studentID := ctx.Query().Get("student_id")
+	if studentID == "" {
+		return fail(ctx, http.StatusBadRequest, "INVALID_STUDENT", "缺少学员")
+	}
+	ok, err := s.learning.GuardianStudentOK(ctx, gid, studentID)
+	if err != nil {
+		return fail(ctx, http.StatusInternalServerError, "INTERNAL", "读取失败")
+	}
+	if !ok {
+		return fail(ctx, http.StatusNotFound, "NOT_FOUND", "学员不存在")
+	}
+	from := ctx.Query().Get("from")
+	to := ctx.Query().Get("to")
+	if from == "" || to == "" {
+		from, to = currentWeekRange(time.Now())
+	}
+	items, err := s.schedules.List(ctx, biz.ScheduleFilter{From: from, To: to, StudentID: studentID})
+	if err != nil {
+		return mapScheduleError(ctx, err)
+	}
+	out := make([]scheduleDTO, 0, len(items))
+	for _, it := range items {
+		out = append(out, toScheduleDTO(it))
+	}
+	return ctx.JSON(http.StatusOK, map[string]any{"items": out})
+}
+
 func (s *Server) GetSchedule(ctx khttp.Context) error {
 	if _, err := s.requireStaff(ctx, false); err != nil {
 		return err

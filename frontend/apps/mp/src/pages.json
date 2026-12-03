@@ -54,7 +54,7 @@
     },
     {
       "path": "pages/portal/booking",
-      "style": { "navigationBarTitleText": "预约上课" }
+      "style": { "navigationBarTitleText": "我的课表" }
     },
     {
       "path": "pages/portal/password",

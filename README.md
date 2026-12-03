@@ -4,9 +4,9 @@
 
 ## 1. 当前状态
 
-- **代码版本**：`v1.6.7`（1.6 系列第 8 个版本）。后端版本见 `backend/internal/version/version.go`；小程序见 `frontend/apps/mp/src/manifest.json`（versionCode `167`）；`/healthz` 返回运行版本。
-- **线上后端**：已部署 `v1.6.7`，生产库迁移 18 个（`000001`~`000018`）。
-- **小程序体验版**：`1.6.7+5`（总包 685.6 KB，主包 296.2 KB，教师分包 389.4 KB）。
+- **代码版本**：`v1.9.0`（1.9 系列第 1 个版本）。后端版本见 `backend/internal/version/version.go`；小程序见 `frontend/apps/mp/src/manifest.json`（versionCode `167`）；`/healthz` 返回运行版本。
+- **线上后端**：已部署 `v1.9.0`，生产库迁移 18 个（`000001`~`000018`）。
+- **小程序体验版**：`1.9.0+1`（总包 685.6 KB，主包 296.2 KB，教师分包 389.4 KB）。
 - **生产数据**：2026-11-29 已清理，只保留 owner、内部 `system`、6 个资料分类、24 条可见性矩阵与迁移记录。
 - **已验证**：`go build ./...`、`go vet ./...`、`go test ./...`、`gofmt -l .`、`vue-tsc --noEmit`、`pnpm build:mp-weixin`；线上冒烟覆盖绑定/多孩子、资料可见范围、录播提交、教师通知、排课日期/冲突/点名。
 - **仍待**：上线安全收尾（关闭公网、删除环境密码、轮换 DB 账号、补上传校验）；真机验收；迁移 `000001`~`000018` 空库 down/up 复验。
@@ -145,7 +145,7 @@ pnpm build:mp-weixin
 
 详见 [`docs/deploy-wechat-cloudrun.md`](docs/deploy-wechat-cloudrun.md)。要点：
 
-1. 构建镜像（根 `Dockerfile`，`ARG VERSION=1.6.7`）。
+1. 构建镜像（根 `Dockerfile`，`ARG VERSION=1.9.0`）。
 2. 云托管环境变量：`HM_DB_DSN`、`HM_JWT_SECRET`、`HM_WX_APP_ID`、`HM_WX_CALL_MODE=cloud`、`HM_WX_SUBSCRIBE_TEMPLATES`、`HM_BOOTSTRAP_PASSWORD`（首启后删除）等。
 3. 订阅消息走云调用，需在云托管控制台配置 `subscribeMessage.send` 权限与 URL 白名单（`http://api.weixin.qq.com/cgi-bin/message/subscribe/send`）。
 4. 上线后关闭公网访问，删除 bootstrap/system 初始密码，轮换 DB 账号。

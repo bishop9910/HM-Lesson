@@ -148,6 +148,8 @@ func main() {
 	router.GET("/api/v1/schedules/{id}", authSrv.GetSchedule)
 	router.PATCH("/api/v1/schedules/{id}", authSrv.UpdateSchedule)
 	router.DELETE("/api/v1/schedules/{id}", authSrv.DeleteSchedule)
+	// ADR-044：家长只读周课表（教师直接排课，家长不再自助预约）。
+	router.GET("/api/v1/portal/schedules", authSrv.PortalSchedules)
 	router.GET("/api/v1/portal/tasks", authSrv.PortalTasks)
 	router.GET("/api/v1/portal/tasks/{id}", authSrv.PortalTask)
 	router.POST("/api/v1/portal/tasks/{id}/submit", authSrv.PortalSubmit)
@@ -176,10 +178,9 @@ func main() {
 	router.GET("/api/v1/calendar/bookings", authSrv.CalendarBookings)
 
 	// M4 家长端预约。
+	// ADR-044：家长只读历史预约；不再提供自助预约/撤回。
 	router.GET("/api/v1/portal/slots", authSrv.PortalSlots)
 	router.GET("/api/v1/portal/bookings", authSrv.PortalBookings)
-	router.POST("/api/v1/portal/bookings", authSrv.PortalCreateBooking)
-	router.POST("/api/v1/portal/bookings/{id}/cancel", authSrv.PortalCancelBooking)
 
 	// M4 课时台账。
 	router.GET("/api/v1/lesson-accounts", authSrv.ListLessonAccounts)

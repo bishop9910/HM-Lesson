@@ -1,6 +1,6 @@
 # 后端需求与接口现状
 
-> 当前代码 `v1.6.7`，迁移 18 个。本文描述**已实现**的后端行为；未完成事项见 `TODO.md`，决策见 `docs/decisions.md`。
+> 当前代码 `v1.9.0`，迁移 18 个。本文描述**已实现**的后端行为；未完成事项见 `TODO.md`，决策见 `docs/decisions.md`。
 > 约定：所有写接口校验登录态；按学员维度的家长查询必须校验绑定（越权返回 404）；时间统一 UTC 存储，接口返回 RFC3339；ID 为 UUIDv7 字符串。
 
 ## 1. 范围
@@ -73,7 +73,7 @@ submission: 每次重交 version+1，历史保留
 - 课时账户：`lesson_accounts` 主键 `student_id`；余额只能由 `lesson_ledger` 推导；充值/调整/退课写流水。
 - 录播服务期：独立表 `recording_services`，学员级手工登记，剩余天数按 UTC 到期日计算，≤7 天前端标红。
 
-> **2026-12-03 变更（待实现，ADR-044）**：甲方确认不再由家长自助预约，改为老师在教师端排课表直接设课；家长端只读周课表。实现后 `slots`/`bookings` 停止新增、保留历史；新增 `GET /api/v1/portal/schedules?student_id=&from=&to=`（guardian scope）。
+> **2026-12-03 变更（已实现 1.9.0，ADR-044）**：不再由家长自助预约，改为老师在教师端排课表直接设课；家长端只读周课表。家长提交/撤回预约路由已移除，`slots`/`bookings` 保留历史只读；家长课表走 `GET /api/v1/portal/schedules?student_id=&from=&to=`（guardian scope）。
 
 ## 7. 排课表
 

@@ -63,6 +63,7 @@ const unreadNotices = ref(0);
 const subscriptions = ref<SubscriptionItem[]>([]);
 const subscribing = ref(false);
 const selectedStudentId = ref(readSelectedStudentId());
+const weekLessons = ref(0);
 
 const phone = computed(() => home.value?.guardian.phone ?? "");
 
@@ -78,6 +79,7 @@ async function load(): Promise<void> {
     home.value = await request<Home>("/api/v1/portal/home", "GET", undefined, "guardian");
     selectedStudentId.value = resolveStudentId(home.value.students, selectedStudentId.value);
     writeSelectedStudentId(selectedStudentId.value);
+    void loadWeekLessons();
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       uni.removeStorageSync("hm_guardian_token");
@@ -214,9 +216,39 @@ function openStudent(id: string): void {
   uni.navigateTo({ url: `/pages/portal/student?id=${encodeURIComponent(id)}` });
 }
 
+function weekRange(): { from: string; to: string } {
+  const now = new Date();
+  const offset = (now.getDay() + 6) % 7;
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
+  const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
+  const fmt = (d: Date) =>
+    `${d.getFullYear()}-${`${d.getMonth() + 1}`.padStart(2, "0")}-${`${d.getDate()}`.padStart(2, "0")}`;
+  return { from: fmt(monday), to: fmt(sunday) };
+}
+
+async function loadWeekLessons(): Promise<void> {
+  if (!selectedStudentId.value) {
+    weekLessons.value = 0;
+    return;
+  }
+  const { from, to } = weekRange();
+  try {
+    const res = await request<{ items: unknown[] }>(
+      `/api/v1/portal/schedules?student_id=${encodeURIComponent(selectedStudentId.value)}&from=${from}&to=${to}`,
+      "GET",
+      undefined,
+      "guardian",
+    );
+    weekLessons.value = res.items.length;
+  } catch {
+    weekLessons.value = 0;
+  }
+}
+
 function selectStudent(id: string): void {
   selectedStudentId.value = id;
   writeSelectedStudentId(id);
+  void loadWeekLessons();
 }
 
 function withStudent(path: string): string {
@@ -309,18 +341,13 @@ function goNotices(): void {
           <text class="stat-label">剩余课时</text>
         </view>
         <view class="stat" @click="goBooking">
-          <text class="stat-value">{{ home.upcoming_bookings }}</text>
-          <text class="stat-label">待上预约</text>
+          <text class="stat-value">{{ weekLessons }}</text>
+          <text class="stat-label">本周课程</text>
         </view>
         <view class="stat" @click="goMaterials">
           <text class="stat-value">{{ home.materials_count }}</text>
           <text class="stat-label">可看资料</text>
         </view>
-      </view>
-
-      <view v-if="home.next_booking_at" class="next-booking">
-        <text class="next-label">下次上课</text>
-        <text class="next-time">{{ home.next_booking_at.slice(5, 16).replace("T", " ") }}</text>
       </view>
 
       <view v-if="reminderAvailable" class="reminder">
@@ -359,7 +386,7 @@ function goNotices(): void {
 
       <view class="quick">
         <button class="ghost" @click="goTasks">我的任务</button>
-        <button class="ghost" @click="goBooking">预约上课</button>
+        <button class="ghost" @click="goBooking">我的课表</button>
       </view>
       <view class="quick quick-grid">
         <button class="ghost" @click="goMaterials">学习资料</button>
