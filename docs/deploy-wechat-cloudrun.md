@@ -490,7 +490,7 @@ await api.submitHomework({ taskId, text, fileIDs: [fileID] })
 - [ ] 日志无敏感信息
 - [ ] 备份已配置且做过一次恢复
 - [ ] 隐私协议、用户授权、订阅消息模板已配置
-- [ ] 体验版真机跑完 TC-01~TC-17
+- [ ] 体验版真机按 `docs/test-report.md` 的未验证清单走查
 
 ---
 
