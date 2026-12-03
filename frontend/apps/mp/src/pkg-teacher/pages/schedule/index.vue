@@ -69,6 +69,9 @@ const pickGroup = ref("");
 const pickGrade = ref("");
 const filteredStudents = computed(() => filterStudents(students.value, pickGroup.value, pickGrade.value));
 const courseTypeNames = computed(() => state.courseTypes.map((item) => item.name));
+const formCourseMode = computed(
+  () => state.courseTypes.find((item) => item.name === form.value.course)?.mode || "one_on_one",
+);
 const weekCourseFilters = computed(() => [
   { value: "", label: "全部课程" },
   ...state.courseTypes.map((item) => ({ value: item.name, label: item.name })),
@@ -583,6 +586,7 @@ async function submit(): Promise<void> {
             <view class="field picker">{{ form.teacherName || "选择老师" }}</view>
           </picker>
         </view>
+        <text v-if="formCourseMode === 'class'" class="class-hint">班课只能排同年级学员；该时段已有其他年级时会被拒绝。</text>
         <view class="field-grid">
           <picker :range="ROOMS" @change="selectPicker('room', Number($event.detail.value), ROOMS)">
             <view class="field picker">{{ form.room }}</view>
@@ -1068,6 +1072,17 @@ async function submit(): Promise<void> {
   font-size: 20rpx;
   line-height: 1.5;
   color: rgba(34, 48, 42, 0.45);
+}
+
+.class-hint {
+  display: block;
+  margin-top: 12rpx;
+  padding: 12rpx 16rpx;
+  border-radius: 8rpx;
+  background: rgba(180, 83, 9, 0.08);
+  font-size: 20rpx;
+  line-height: 1.5;
+  color: #9a5b12;
 }
 
 .status {

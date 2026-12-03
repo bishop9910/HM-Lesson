@@ -365,6 +365,18 @@ func (row courseTypeRow) toBiz() biz.CourseType {
 	}
 }
 
+func (r *scheduleRepo) StudentGrade(ctx context.Context, studentID string) (string, error) {
+	var grade string
+	err := r.db.WithContext(ctx).Raw(`SELECT grade FROM students WHERE id = ? LIMIT 1`, studentID).Scan(&grade).Error
+	if err != nil {
+		return "", err
+	}
+	if grade == "" {
+		return "", biz.ErrStudentNotFound
+	}
+	return grade, nil
+}
+
 func (r *scheduleRepo) ListCourseTypes(ctx context.Context) ([]biz.CourseType, error) {
 	var rows []courseTypeRow
 	err := r.db.WithContext(ctx).Raw(`

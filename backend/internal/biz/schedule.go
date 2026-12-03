@@ -14,6 +14,8 @@ var (
 	ErrInvalidSchedule = errors.New("排课信息不合法")
 	// ErrScheduleConflict 同一学员或老师在该时段已有课。
 	ErrScheduleConflict = errors.New("schedule conflict")
+	// ErrScheduleGradeMismatch 班课只能安排同年级学员。
+	ErrScheduleGradeMismatch = errors.New("班课只能排同年级学员")
 )
 
 const (
@@ -149,6 +151,8 @@ type ScheduleRepo interface {
 	CreateCourseType(ctx context.Context, item *CourseType) error
 	// DeleteCourseType 删除课程类型。
 	DeleteCourseType(ctx context.Context, id string) error
+	// StudentGrade 返回学员年级，用于班课同年级校验。
+	StudentGrade(ctx context.Context, studentID string) (string, error)
 }
 
 // ScheduleUsecase 排课表用例。
@@ -223,9 +227,25 @@ func (uc *ScheduleUsecase) Create(ctx context.Context, actor string, in CreateSc
 	if err != nil {
 		return nil, err
 	}
+	grade := ""
+	if classMode {
+		grade, err = uc.repo.StudentGrade(ctx, studentID)
+		if err != nil {
+			return nil, err
+		}
+	}
 	items := make([]*Schedule, 0, repeat)
 	for i := 0; i < repeat; i++ {
 		day := date.AddDate(0, 0, 7*i).Format("2006-01-02")
+		if classMode {
+			bad, err := uc.classGradeConflict(ctx, "", teacherID, day, start, end, course, grade)
+			if err != nil {
+				return nil, err
+			}
+			if bad {
+				return nil, ErrScheduleGradeMismatch
+			}
+		}
 		conflict, err := uc.repo.HasConflict(ctx, "", studentID, teacherID, day, start, end, course, classMode)
 		if err != nil {
 			return nil, err
@@ -383,6 +403,19 @@ func (uc *ScheduleUsecase) Update(ctx context.Context, actor, id string, in Upda
 		if err != nil {
 			return nil, err
 		}
+		if classMode {
+			grade, err := uc.repo.StudentGrade(ctx, cur.StudentID)
+			if err != nil {
+				return nil, err
+			}
+			bad, err := uc.classGradeConflict(ctx, id, teacherID, date, start, end, course, grade)
+			if err != nil {
+				return nil, err
+			}
+			if bad {
+				return nil, ErrScheduleGradeMismatch
+			}
+		}
 		conflict, err := uc.repo.HasConflict(ctx, id, cur.StudentID, teacherID, date, start, end, course, classMode)
 		if err != nil {
 			return nil, err
@@ -413,6 +446,26 @@ func (uc *ScheduleUsecase) Delete(ctx context.Context, id string) error {
 // Teachers 返回可排课的老师。
 func (uc *ScheduleUsecase) Teachers(ctx context.Context) ([]ScheduleTeacher, error) {
 	return uc.repo.ListTeachers(ctx)
+}
+
+// classGradeConflict 检查同老师、同课程、同时段的班课是否已有其他年级学员。
+func (uc *ScheduleUsecase) classGradeConflict(ctx context.Context, excludeID, teacherID, date, start, end, course, grade string) (bool, error) {
+	if teacherID == "" || grade == "" {
+		return false, nil
+	}
+	list, err := uc.repo.List(ctx, ScheduleFilter{From: date, To: date, TeacherID: teacherID})
+	if err != nil {
+		return false, err
+	}
+	for _, s := range list {
+		if s.ID == excludeID || s.Course != course {
+			continue
+		}
+		if s.StartTime < end && s.EndTime > start && s.Grade != "" && s.Grade != grade {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // courseMode 解析课程名对应的授课模式；类型被删除时按一对一处理（更保守）。

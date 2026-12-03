@@ -14,6 +14,8 @@ type fakeScheduleRepo struct {
 	createdBatch [][]*Schedule
 	updated      UpdateScheduleInput
 	consumed     int
+	studentGrade string
+	listItems    []Schedule
 }
 
 func newFakeScheduleRepo() *fakeScheduleRepo {
@@ -21,7 +23,7 @@ func newFakeScheduleRepo() *fakeScheduleRepo {
 }
 
 func (f *fakeScheduleRepo) List(context.Context, ScheduleFilter) ([]Schedule, error) {
-	return nil, nil
+	return f.listItems, nil
 }
 
 func (f *fakeScheduleRepo) Get(_ context.Context, id string) (*Schedule, error) {
@@ -51,6 +53,10 @@ func (f *fakeScheduleRepo) Delete(context.Context, string) error { return nil }
 
 func (f *fakeScheduleRepo) ListTeachers(context.Context) ([]ScheduleTeacher, error) {
 	return nil, nil
+}
+
+func (f *fakeScheduleRepo) StudentGrade(context.Context, string) (string, error) {
+	return f.studentGrade, nil
 }
 
 func (f *fakeScheduleRepo) HasConflict(context.Context, string, string, string, string, string, string, string, bool) (bool, error) {
@@ -147,6 +153,35 @@ func TestCreateScheduleConflict(t *testing.T) {
 	}
 	if len(repo.createdBatch) != 0 {
 		t.Fatal("must not create when conflict")
+	}
+}
+
+func TestCreateClassScheduleRejectsDifferentGrade(t *testing.T) {
+	repo := newFakeScheduleRepo()
+	repo.courseTypes["ct-1"] = &CourseType{ID: "ct-1", Name: "物理班课", Mode: CourseModeClass}
+	repo.studentGrade = "g1"
+	repo.listItems = []Schedule{
+		{ID: "old", StudentID: "stu-old", Course: "物理班课", TeacherID: "t1", Date: "2026-12-07", StartTime: "19:00", EndTime: "20:30", Grade: "g3"},
+	}
+	uc := NewScheduleUsecase(repo)
+
+	_, err := uc.Create(context.Background(), "staff-1", CreateScheduleInput{
+		StudentID: "stu-new", Course: "物理班课", TeacherID: "t1", Date: "2026-12-07",
+		StartTime: "19:00", EndTime: "20:30",
+	})
+	if !errors.Is(err, ErrScheduleGradeMismatch) {
+		t.Fatalf("want ErrScheduleGradeMismatch, got %v", err)
+	}
+	if len(repo.createdBatch) != 0 {
+		t.Fatal("must not create mixed-grade class")
+	}
+
+	repo.studentGrade = "g3"
+	if _, err := uc.Create(context.Background(), "staff-1", CreateScheduleInput{
+		StudentID: "stu-new", Course: "物理班课", TeacherID: "t1", Date: "2026-12-07",
+		StartTime: "19:00", EndTime: "20:30",
+	}); err != nil {
+		t.Fatalf("same grade should pass, got %v", err)
 	}
 }
 

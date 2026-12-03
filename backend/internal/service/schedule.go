@@ -317,6 +317,8 @@ func mapScheduleError(ctx khttp.Context, err error) error {
 		return fail(ctx, http.StatusNotFound, "SCHEDULE_NOT_FOUND", "课程不存在")
 	case errors.Is(err, biz.ErrScheduleConflict):
 		return fail(ctx, http.StatusConflict, "SCHEDULE_CONFLICT", "该学员或老师在这个时间段已有课")
+	case errors.Is(err, biz.ErrScheduleGradeMismatch):
+		return fail(ctx, http.StatusConflict, "SCHEDULE_GRADE_MISMATCH", "班课只能排同年级学员，请先检查这个时段已有学员的年级")
 	case errors.Is(err, biz.ErrInvalidSchedule):
 		return fail(ctx, http.StatusBadRequest, "INVALID_SCHEDULE", "排课参数不合法")
 	case errors.Is(err, biz.ErrCourseTypeNotFound):
