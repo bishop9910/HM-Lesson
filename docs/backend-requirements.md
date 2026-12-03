@@ -73,6 +73,8 @@ submission: 每次重交 version+1，历史保留
 - 课时账户：`lesson_accounts` 主键 `student_id`；余额只能由 `lesson_ledger` 推导；充值/调整/退课写流水。
 - 录播服务期：独立表 `recording_services`，学员级手工登记，剩余天数按 UTC 到期日计算，≤7 天前端标红。
 
+> **2026-12-03 变更（待实现，ADR-044）**：甲方确认不再由家长自助预约，改为老师在教师端排课表直接设课；家长端只读周课表。实现后 `slots`/`bookings` 停止新增、保留历史；新增 `GET /api/v1/portal/schedules?student_id=&from=&to=`（guardian scope）。
+
 ## 7. 排课表
 
 - 独立 `course_schedules`：学员、课程、老师、日期、起止、教室、颜色、点名、评分、备注、照片、作业、补记。
