@@ -8,14 +8,15 @@ import {
 } from "@/utils/student-filter";
 import {
   COLORS,
-  COURSES,
   ROOMS,
   colorHex,
   gradeLabels,
   lessonMinutes,
   useSchedule,
+  type CourseType,
   type ScheduleLesson,
 } from "../../composables/schedule";
+import { useSessionStore } from "@/stores/session";
 
 const WEEK_LABELS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 const REPEAT_OPTIONS = [1, 2, 4, 8];
@@ -25,6 +26,13 @@ const statusLabels: Record<string, string> = {
   leave: "请假",
   absent: "缺席",
 };
+const groupFilters = [
+  { value: "", label: "全部学员" },
+  { value: "class_active", label: "班课" },
+  { value: "one_on_one", label: "一对一" },
+  { value: "intent", label: "待转化" },
+  { value: "visitor", label: "访客" },
+];
 
 interface StudentOption {
   id: string;
@@ -33,22 +41,42 @@ interface StudentOption {
   group_code?: string;
 }
 
-const { state, addLesson, fetchWeek, loadTeachers } = useSchedule();
+const session = useSessionStore();
+const isOwner = computed(() => session.isOwner);
+const {
+  state,
+  addLesson,
+  createCourseType,
+  deleteCourseType,
+  fetchWeek,
+  loadCourseTypes,
+  loadTeachers,
+} = useSchedule();
 const weekOffset = ref(0);
 const selectedDay = ref(todayWeekday());
 const teacher = ref("全部老师");
+const filterCourse = ref("");
+const filterGroup = ref("");
 const showAdd = ref(false);
+const showManage = ref(false);
 const saving = ref(false);
+const newTypeName = ref("");
+const typeSaving = ref(false);
 const students = ref<StudentOption[]>([]);
 const pickGroup = ref("");
 const pickGrade = ref("");
 const filteredStudents = computed(() => filterStudents(students.value, pickGroup.value, pickGrade.value));
+const courseTypeNames = computed(() => state.courseTypes.map((item) => item.name));
+const weekCourseFilters = computed(() => [
+  { value: "", label: "全部课程" },
+  ...state.courseTypes.map((item) => ({ value: item.name, label: item.name })),
+]);
 
 const form = ref({
   studentId: "",
   studentName: "",
   grade: "",
-  course: COURSES[0],
+  course: "",
   teacherId: "",
   teacherName: "",
   weekday: todayWeekday(),
@@ -129,7 +157,7 @@ async function loadWeek(): Promise<void> {
   const from = weekDays.value[0].full;
   const to = weekDays.value[6].full;
   try {
-    await fetchWeek(from, to);
+    await fetchWeek(from, to, { course: filterCourse.value, group: filterGroup.value });
   } catch (e) {
     uni.showToast({ title: e instanceof ApiError ? e.message : "课表加载失败", icon: "none" });
   }
@@ -148,9 +176,17 @@ watch(weekOffset, () => {
   void loadWeek();
 });
 
-onMounted(async () => {
-  await Promise.all([loadWeek(), loadTeachers(), loadStudents()]);
+watch([filterCourse, filterGroup], () => {
+  void loadWeek();
 });
+
+onMounted(async () => {
+  await Promise.all([loadWeek(), loadTeachers(), loadCourseTypes(), loadStudents()]);
+});
+
+function isKnownCourse(name: string): boolean {
+  return state.courseTypes.some((item) => item.name === name);
+}
 
 function openLesson(lesson: ScheduleLesson): void {
   uni.navigateTo({ url: `/pkg-teacher/pages/schedule/detail?id=${lesson.id}` });
@@ -163,7 +199,7 @@ function openAdd(): void {
     studentId: first?.id || "",
     studentName: first?.name || "",
     grade: first?.grade || "",
-    course: COURSES[0],
+    course: state.courseTypes[0]?.name || "",
     teacherId: firstTeacher?.id || "",
     teacherName: firstTeacher?.name || "",
     weekday: selectedDay.value,
@@ -173,6 +209,56 @@ function openAdd(): void {
     repeatWeeks: 1,
   };
   showAdd.value = true;
+}
+
+function openManage(): void {
+  newTypeName.value = "";
+  showManage.value = true;
+}
+
+async function addCourseType(): Promise<void> {
+  const name = newTypeName.value.trim();
+  if (!name) {
+    uni.showToast({ title: "请输入课程类型名称", icon: "none" });
+    return;
+  }
+  typeSaving.value = true;
+  try {
+    const item = await createCourseType(name);
+    newTypeName.value = "";
+    if (!form.value.course) form.value.course = item.name;
+    uni.showToast({ title: "课程类型已添加", icon: "success" });
+  } catch (e) {
+    uni.showToast({ title: e instanceof Error ? e.message : "添加失败", icon: "none" });
+  } finally {
+    typeSaving.value = false;
+  }
+}
+
+async function removeCourseType(item: CourseType): Promise<void> {
+  if (!isOwner.value) return;
+  uni.showModal({
+    title: "删除课程类型",
+    content: `删除「${item.name}」后，已排课程会显示为「未知课程」，需要老师逐节重新选择课程类型。`,
+    confirmText: "删除",
+    confirmColor: "#b3261e",
+    success: async (res) => {
+      if (!res.confirm) return;
+      try {
+        await deleteCourseType(item.id);
+        if (filterCourse.value === item.name) filterCourse.value = "";
+        if (form.value.course === item.name) form.value.course = state.courseTypes[0]?.name || "";
+        uni.showToast({ title: "已删除", icon: "success" });
+      } catch (e) {
+        uni.showToast({ title: e instanceof Error ? e.message : "删除失败", icon: "none" });
+      }
+    },
+  });
+}
+
+function selectCourse(index: number): void {
+  const name = courseTypeNames.value[index];
+  if (name) form.value.course = name;
 }
 
 function selectPicker(field: "course" | "room", index: number, values: string[]): void {
@@ -197,6 +283,10 @@ function selectTeacher(index: number): void {
 async function submit(): Promise<void> {
   if (!form.value.studentId) {
     uni.showToast({ title: "请选择学员", icon: "none" });
+    return;
+  }
+  if (!form.value.course) {
+    uni.showToast({ title: "请先添加并选择课程类型", icon: "none" });
     return;
   }
   if (form.value.end <= form.value.start) {
@@ -287,6 +377,38 @@ async function submit(): Promise<void> {
       </view>
     </scroll-view>
 
+    <view class="filter-bar">
+      <view class="filter-line">
+        <text class="filter-label">课程</text>
+        <scroll-view scroll-x class="filter-scroll" :show-scrollbar="false">
+          <view class="filter-row">
+            <text
+              v-for="item in weekCourseFilters"
+              :key="`course-${item.value}`"
+              class="filter-chip"
+              :class="{ on: filterCourse === item.value }"
+              @tap="filterCourse = item.value"
+            >{{ item.label }}</text>
+          </view>
+        </scroll-view>
+        <text v-if="isOwner" class="filter-manage" @tap="openManage">管理</text>
+      </view>
+      <view class="filter-line">
+        <text class="filter-label">学生</text>
+        <scroll-view scroll-x class="filter-scroll" :show-scrollbar="false">
+          <view class="filter-row">
+            <text
+              v-for="item in groupFilters"
+              :key="`group-${item.value}`"
+              class="filter-chip"
+              :class="{ on: filterGroup === item.value }"
+              @tap="filterGroup = item.value"
+            >{{ item.label }}</text>
+          </view>
+        </scroll-view>
+      </view>
+    </view>
+
     <view class="section-head">
       <text class="section-title">{{ WEEK_LABELS[selectedDay - 1] }}的课</text>
       <text class="section-hint">{{ dayLessons.length }} 节 · 点课程查看详情</text>
@@ -314,9 +436,12 @@ async function submit(): Promise<void> {
         <view class="lesson-body">
           <view class="lesson-top">
             <text class="student">{{ lesson.studentName }}</text>
-            <text class="course">{{ lesson.course }}</text>
+            <text class="course" :class="{ 'course--unknown': !isKnownCourse(lesson.course) }">
+              {{ isKnownCourse(lesson.course) ? lesson.course : "未知课程" }}
+            </text>
           </view>
           <text class="lesson-meta">{{ lesson.teacher }} · {{ lesson.room }} · {{ gradeLabels[lesson.grade] || lesson.grade }}</text>
+          <text v-if="!isKnownCourse(lesson.course)" class="lesson-warn">课程类型已删除，点进详情重新选择</text>
           <view class="lesson-foot">
             <view class="status" :class="`status--${lesson.attendance}`">
               <view class="status-dot" />
@@ -371,9 +496,16 @@ async function submit(): Promise<void> {
           <view class="field picker">{{ form.studentName || "选择学员" }}</view>
         </picker>
         <view class="field-grid">
-          <picker :range="COURSES" @change="selectPicker('course', Number($event.detail.value), COURSES)">
-            <view class="field picker">{{ form.course }}</view>
+          <picker
+            v-if="courseTypeNames.length"
+            :range="courseTypeNames"
+            @change="selectCourse(Number($event.detail.value))"
+          >
+            <view class="field picker">{{ form.course || "选择课程类型" }}</view>
           </picker>
+          <view v-else class="field picker field--empty" @tap="isOwner ? openManage() : undefined">
+            {{ isOwner ? "还没有课程类型，点此添加" : "负责人还没有配置课程类型" }}
+          </view>
           <picker
             v-if="state.teachers.length"
             :range="state.teachers"
@@ -407,6 +539,40 @@ async function submit(): Promise<void> {
         <view class="sheet-actions">
           <button class="ghost" @tap="showAdd = false">取消</button>
           <button class="primary" :disabled="saving" @tap="submit">加入课表</button>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="showManage" class="mask" @tap="showManage = false">
+      <view class="sheet" @tap.stop>
+        <view class="sheet-head">
+          <text class="sheet-title">课程类型</text>
+          <text class="close" @tap="showManage = false">关闭</text>
+        </view>
+        <text class="sheet-note">仅负责人可维护。删除后，已排课程会变成「未知课程」，需要老师逐节重新选择。</text>
+        <view class="type-add">
+          <input
+            v-model="newTypeName"
+            class="type-input"
+            maxlength="32"
+            placeholder="如：数学一对一"
+            confirm-type="done"
+            @confirm="addCourseType"
+          />
+          <button class="type-add-btn" :disabled="typeSaving" @tap="addCourseType">添加</button>
+        </view>
+        <view v-if="state.courseTypes.length === 0" class="type-empty">
+          <text class="type-empty-title">还没有课程类型</text>
+          <text class="type-empty-sub">先添加一个，老师排课时才能选择。</text>
+        </view>
+        <view v-else class="type-list">
+          <view v-for="item in state.courseTypes" :key="item.id" class="type-item">
+            <view class="type-copy">
+              <text class="type-name">{{ item.name }}</text>
+              <text class="type-sub">排序 {{ item.sortOrder }}</text>
+            </view>
+            <text class="type-del" @tap="removeCourseType(item)">删除</text>
+          </view>
         </view>
       </view>
     </view>
@@ -928,5 +1094,176 @@ async function submit(): Promise<void> {
 .primary {
   background: $hm-primary-strong;
   color: #f7f3e8;
+}
+
+.filter-bar {
+  margin-top: 20rpx;
+  padding: 14rpx 16rpx 10rpx;
+  border: 1rpx solid $hm-rule;
+  border-radius: 8rpx;
+  background: rgba(255, 255, 255, 0.34);
+}
+
+.filter-line {
+  display: flex;
+  align-items: center;
+}
+
+.filter-line + .filter-line {
+  margin-top: 10rpx;
+}
+
+.filter-label {
+  width: 64rpx;
+  flex-shrink: 0;
+  font-size: 20rpx;
+  letter-spacing: 2rpx;
+  color: $hm-muted;
+}
+
+.filter-scroll {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.filter-row {
+  display: inline-flex;
+  gap: 8rpx;
+}
+
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 52rpx;
+  padding: 0 16rpx;
+  border: 1rpx solid transparent;
+  border-radius: 999rpx;
+  font-size: 21rpx;
+  color: rgba(34, 48, 42, 0.58);
+}
+
+.filter-chip.on {
+  border-color: rgba(15, 118, 110, 0.28);
+  background: rgba(15, 118, 110, 0.08);
+  color: $hm-primary-strong;
+  font-weight: 600;
+}
+
+.filter-manage {
+  margin-left: 10rpx;
+  padding: 8rpx 4rpx 8rpx 10rpx;
+  font-size: 21rpx;
+  color: $hm-primary-strong;
+}
+
+.course--unknown {
+  border-color: rgba(179, 38, 30, 0.35);
+  background: rgba(179, 38, 30, 0.06);
+  color: $hm-danger;
+}
+
+.lesson-warn {
+  display: block;
+  margin-top: 6rpx;
+  font-size: 19rpx;
+  color: $hm-danger;
+}
+
+.field--empty {
+  border-style: dashed;
+  color: $hm-primary-strong;
+  font-size: 22rpx;
+}
+
+.sheet-note {
+  display: block;
+  margin-bottom: 18rpx;
+  font-size: 21rpx;
+  line-height: 1.6;
+  color: rgba(34, 48, 42, 0.55);
+}
+
+.type-add {
+  display: flex;
+  gap: 12rpx;
+  margin-bottom: 18rpx;
+}
+
+.type-input {
+  flex: 1;
+  height: 80rpx;
+  padding: 0 18rpx;
+  box-sizing: border-box;
+  border: 1rpx solid $hm-rule;
+  border-radius: 6rpx;
+  background: rgba(255, 255, 255, 0.6);
+  font-size: 25rpx;
+  color: $hm-ink;
+}
+
+.type-add-btn {
+  width: 132rpx;
+  height: 80rpx;
+  line-height: 80rpx;
+  padding: 0;
+  border-radius: 6rpx;
+  background: $hm-primary-strong;
+  color: #f7f3e8;
+  font-size: 24rpx;
+}
+
+.type-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 34rpx 0;
+  border: 1rpx dashed $hm-rule;
+  border-radius: 8rpx;
+}
+
+.type-empty-title {
+  font-size: 25rpx;
+  color: $hm-ink;
+}
+
+.type-empty-sub {
+  margin-top: 6rpx;
+  font-size: 21rpx;
+  color: rgba(34, 48, 42, 0.45);
+}
+
+.type-list {
+  border-top: 1rpx solid $hm-rule;
+}
+
+.type-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 20rpx 4rpx;
+  border-bottom: 1rpx solid $hm-rule;
+}
+
+.type-copy {
+  display: flex;
+  flex-direction: column;
+}
+
+.type-name {
+  font-size: 27rpx;
+  color: $hm-ink;
+}
+
+.type-sub {
+  margin-top: 4rpx;
+  font-size: 19rpx;
+  color: rgba(34, 48, 42, 0.4);
+}
+
+.type-del {
+  padding: 10rpx 4rpx 10rpx 20rpx;
+  font-size: 22rpx;
+  color: $hm-danger;
 }
 </style>

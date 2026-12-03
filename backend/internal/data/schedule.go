@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-sql-driver/mysql"
 	"gorm.io/gorm"
 
 	"github.com/bishop9910/hm-lesson/backend/internal/biz"
@@ -70,6 +71,14 @@ func (r *scheduleRepo) List(ctx context.Context, f biz.ScheduleFilter) ([]biz.Sc
 	if f.StudentID != "" {
 		q += ` AND cs.student_id = ?`
 		args = append(args, f.StudentID)
+	}
+	if f.Course != "" {
+		q += ` AND cs.course = ?`
+		args = append(args, f.Course)
+	}
+	if f.Group != "" {
+		q += ` AND s.group_code = ?`
+		args = append(args, f.Group)
 	}
 	q += ` ORDER BY cs.schedule_date ASC, cs.start_time ASC LIMIT 500`
 	var rows []scheduleRow
@@ -325,6 +334,90 @@ ORDER BY name ASC`).Scan(&rows).Error
 		out = append(out, biz.ScheduleTeacher{ID: row.ID, Name: row.Name})
 	}
 	return out, nil
+}
+
+type courseTypeRow struct {
+	ID        string
+	Name      string
+	SortOrder int
+	CreatedBy sql.NullString
+	CreatedAt time.Time
+}
+
+func (row courseTypeRow) toBiz() biz.CourseType {
+	createdBy := ""
+	if row.CreatedBy.Valid {
+		createdBy = row.CreatedBy.String
+	}
+	return biz.CourseType{
+		ID: row.ID, Name: row.Name, SortOrder: row.SortOrder,
+		CreatedBy: createdBy, CreatedAt: row.CreatedAt,
+	}
+}
+
+func (r *scheduleRepo) ListCourseTypes(ctx context.Context) ([]biz.CourseType, error) {
+	var rows []courseTypeRow
+	err := r.db.WithContext(ctx).Raw(`
+SELECT id, name, sort_order, created_by, created_at
+FROM course_types
+ORDER BY sort_order ASC, name ASC`).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	out := make([]biz.CourseType, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row.toBiz())
+	}
+	return out, nil
+}
+
+func (r *scheduleRepo) GetCourseType(ctx context.Context, id string) (*biz.CourseType, error) {
+	var rows []courseTypeRow
+	err := r.db.WithContext(ctx).Raw(`
+SELECT id, name, sort_order, created_by, created_at
+FROM course_types WHERE id = ?`, id).Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) == 0 {
+		return nil, biz.ErrCourseTypeNotFound
+	}
+	item := rows[0].toBiz()
+	return &item, nil
+}
+
+func (r *scheduleRepo) CreateCourseType(ctx context.Context, item *biz.CourseType) error {
+	var sortOrder int
+	if err := r.db.WithContext(ctx).Raw(`SELECT COALESCE(MAX(sort_order), 0) + 1 FROM course_types`).Scan(&sortOrder).Error; err != nil {
+		return err
+	}
+	var createdBy any
+	if item.CreatedBy != "" {
+		createdBy = item.CreatedBy
+	}
+	err := r.db.WithContext(ctx).Exec(`
+INSERT INTO course_types (id, name, sort_order, created_by)
+VALUES (?, ?, ?, ?)`, item.ID, item.Name, sortOrder, createdBy).Error
+	if err != nil {
+		var mysqlErr *mysql.MySQLError
+		if errors.As(err, &mysqlErr) && mysqlErr.Number == 1062 {
+			return biz.ErrCourseTypeExists
+		}
+		return mapFKError(err)
+	}
+	item.SortOrder = sortOrder
+	return nil
+}
+
+func (r *scheduleRepo) DeleteCourseType(ctx context.Context, id string) error {
+	res := r.db.WithContext(ctx).Exec(`DELETE FROM course_types WHERE id = ?`, id)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return biz.ErrCourseTypeNotFound
+	}
+	return nil
 }
 
 func (row scheduleRow) toBiz() biz.Schedule {

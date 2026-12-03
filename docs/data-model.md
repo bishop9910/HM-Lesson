@@ -55,6 +55,7 @@
 | `lesson_accounts` | student_id(主键), purchased_hours, used_hours, balance_hours, valid_until, status | 无独立 id |
 | `lesson_ledger` | id, student_id, type(purchase/consume/adjust/refund), delta_hours, balance_after, reason, ref_type, ref_id, created_by | 只追加，余额由流水推导 |
 | `course_schedules` | id, student_id, course, teacher_id, schedule_date, start_time, end_time, room, color, attendance, rating, note, photos, homework, extra_attendance, lesson_ledger_id, consumed_at, status | 排课表；点名扣课时幂等 |
+| `course_types` | id, name, sort_order, created_by, created_at | 排课课程类型字典；owner 维护，删除后历史排课保留课程名并显示未知 |
 
 ### 2.5 资料与通知
 
@@ -118,3 +119,4 @@
 - `000016`：`tasks.file_ids`。
 - `000017`：`course_schedules`。
 - `000018`：`staff_notifications`。
+- `000019`：`course_types` + 存量排课课程名回填。

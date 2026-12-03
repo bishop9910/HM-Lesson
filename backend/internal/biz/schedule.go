@@ -83,6 +83,8 @@ type ScheduleFilter struct {
 	To        string // YYYY-MM-DD
 	TeacherID string
 	StudentID string
+	Course    string // 课程类型名称
+	Group     string // 学员分组：class_active/one_on_one/intent/visitor
 }
 
 // CreateScheduleInput 新建一节课；RepeatWeeks >1 时按周重复。
@@ -135,6 +137,14 @@ type ScheduleRepo interface {
 	HasConflict(ctx context.Context, excludeID, studentID, teacherID, date, start, end string) (bool, error)
 	// ConsumeLesson 在“已到”时幂等扣 1 课时；余额不足/过期时不扣，返回原因。
 	ConsumeLesson(ctx context.Context, scheduleID, operatorID string) (*ScheduleConsume, error)
+	// ListCourseTypes 返回全部课程类型。
+	ListCourseTypes(ctx context.Context) ([]CourseType, error)
+	// GetCourseType 返回单个课程类型。
+	GetCourseType(ctx context.Context, id string) (*CourseType, error)
+	// CreateCourseType 新增课程类型。
+	CreateCourseType(ctx context.Context, item *CourseType) error
+	// DeleteCourseType 删除课程类型。
+	DeleteCourseType(ctx context.Context, id string) error
 }
 
 // ScheduleUsecase 排课表用例。

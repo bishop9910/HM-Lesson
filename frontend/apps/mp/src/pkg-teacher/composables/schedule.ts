@@ -50,6 +50,12 @@ export interface ScheduleTeacher {
   name: string;
 }
 
+export interface CourseType {
+  id: string;
+  name: string;
+  sortOrder: number;
+}
+
 interface ScheduleDTO {
   id: string;
   student_id: string;
@@ -75,7 +81,6 @@ interface ScheduleDTO {
   consumed_at?: string;
 }
 
-export const COURSES = ["数学一对一", "物理班课", "英语一对一", "化学冲刺", "语文阅读"];
 export const ROOMS = ["A301", "B202", "线上", "自习室"];
 export const COLORS = ["teal", "amber", "indigo", "rose", "sage"];
 
@@ -131,9 +136,16 @@ function mapLesson(dto: ScheduleDTO): ScheduleLesson {
   };
 }
 
+interface CourseTypeDTO {
+  id: string;
+  name: string;
+  sort_order: number;
+}
+
 const state = reactive({
   lessons: [] as ScheduleLesson[],
   teachers: [] as ScheduleTeacher[],
+  courseTypes: [] as CourseType[],
   loading: false,
 });
 
@@ -159,17 +171,48 @@ export function useSchedule() {
     }
   }
 
-  async function fetchWeek(from: string, to: string): Promise<void> {
+  async function fetchWeek(from: string, to: string, filters?: { course?: string; group?: string }): Promise<void> {
     state.loading = true;
     try {
-      const res = await request<{ items: ScheduleDTO[] }>(
-        `/api/v1/schedules?from=${from}&to=${to}`,
-        "GET",
-      );
+      const query = [`from=${from}`, `to=${to}`];
+      if (filters?.course) query.push(`course=${encodeURIComponent(filters.course)}`);
+      if (filters?.group) query.push(`group=${encodeURIComponent(filters.group)}`);
+      const res = await request<{ items: ScheduleDTO[] }>(`/api/v1/schedules?${query.join("&")}`, "GET");
       state.lessons = res.items.map(mapLesson);
     } finally {
       state.loading = false;
     }
+  }
+
+  async function loadCourseTypes(): Promise<void> {
+    try {
+      const res = await request<{ items: CourseTypeDTO[] }>("/api/v1/course-types", "GET");
+      state.courseTypes = res.items.map((item) => ({
+        id: item.id,
+        name: item.name,
+        sortOrder: item.sort_order,
+      }));
+    } catch {
+      state.courseTypes = [];
+    }
+  }
+
+  async function createCourseType(name: string): Promise<CourseType> {
+    const res = await request<{ course_type: CourseTypeDTO }>("/api/v1/course-types", "POST", { name });
+    const item = {
+      id: res.course_type.id,
+      name: res.course_type.name,
+      sortOrder: res.course_type.sort_order,
+    };
+    state.courseTypes.push(item);
+    state.courseTypes.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+    return item;
+  }
+
+  async function deleteCourseType(id: string): Promise<void> {
+    await request(`/api/v1/course-types/${id}`, "DELETE");
+    const index = state.courseTypes.findIndex((item) => item.id === id);
+    if (index >= 0) state.courseTypes.splice(index, 1);
   }
 
   async function fetchOne(id: string): Promise<ScheduleLesson | undefined> {
@@ -224,7 +267,19 @@ export function useSchedule() {
     return state.lessons.find((item) => item.id === id);
   }
 
-  return { state, loadTeachers, fetchWeek, fetchOne, addLesson, updateLesson, removeLesson, findLesson };
+  return {
+    state,
+    loadTeachers,
+    loadCourseTypes,
+    createCourseType,
+    deleteCourseType,
+    fetchWeek,
+    fetchOne,
+    addLesson,
+    updateLesson,
+    removeLesson,
+    findLesson,
+  };
 }
 
 export function lessonMinutes(lesson: ScheduleLesson): number {

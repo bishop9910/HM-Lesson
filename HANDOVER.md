@@ -1,7 +1,7 @@
 # HANDOVER · 接手 HM-Lesson 先看这里
 
 > 当前代码 `v1.9.1`（1.9 系列第 2 个版本，待发布），线上后端已部署 1.9.0，小程序体验版 1.9.0+1。
-> 迁移 18 个（`000001`~`000018`）。未完成事项只看 [`TODO.md`](TODO.md)，本文只讲“系统现在是什么样、代码在哪、坑在哪”。
+> 迁移 19 个（`000001`~`000019`）。未完成事项只看 [`TODO.md`](TODO.md)，本文只讲“系统现在是什么样、代码在哪、坑在哪”。
 
 ## 1. 三十秒了解
 
@@ -60,7 +60,7 @@ pkg/                    # authz、wx、notify、storage、xlsx、idgen
 - 认证/成员/家长审批/门户/导入
 - 学员（含跟进、绑定码、家长账号、录播服务、学情、作业汇总/档案）
 - 任务/模板/批阅/作业档案、录播提交
-- 排课表（教师端 CRUD）与家长只读课表 `GET /portal/schedules`
+- 排课表（教师端 CRUD、课程类型 `course_types`、课程/分组筛选）与家长只读课表 `GET /portal/schedules`
 - 历史预约/时段（第一版至今停写、只读）、课时
 - 资料分类/资料/audience/下载
 - 通知/回执/导出、班课、看板、系统维护
@@ -88,6 +88,7 @@ pkg/                    # authz、wx、notify、storage、xlsx、idgen
 - `task_assignments`：一人一条；`submissions` 多版本，`version` 递增；`tasks.file_ids` JSON；`task_grades` 发布时派生。
 - 课时：`lesson_accounts` 主键是 `student_id`（无 `id` 列）；`lesson_ledger` 只追加，余额只能由流水推导。
 - `course_schedules`：独立排课表；`lesson_ledger_id` 保证点名只扣一次；`extra_attendance/homework/photos` 为 JSON。
+- `course_types`：owner 维护的课程类型字典；`course_schedules.course` 存名称而非外键，删除类型只影响展示（前端显示未知课程，可重选）。
 - 资料可见：`material_visibility`（分类×分组矩阵）+ `material_audiences`（group/course/grade/student）；有 audience 时同类型 OR、跨类型 AND，否则回退矩阵。
 - 通知：家长 `notifications` + 投递 `notification_deliveries` + 授权 `subscription_grants`；教师独立 `staff_notifications`。
 - 录播：`recording_services`（学员级服务期）与 `recording_submissions`（自主提交，status pending/reviewed/returned）。

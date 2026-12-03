@@ -78,7 +78,8 @@ submission: 每次重交 version+1，历史保留
 ## 7. 排课表
 
 - 独立 `course_schedules`：学员、课程、老师、日期、起止、教室、颜色、点名、评分、备注、照片、作业、补记。
-- 周视图按 `from/to` 拉取，可按老师筛选；`GET /schedules/teachers` 返回可选老师。
+- 课程类型独立 `course_types`：owner 可新增/删除；删除只删字典行，历史排课保留课程名，前端显示「未知课程」并可重选。`GET/POST /course-types`、`DELETE /course-types/{id}`。
+- 周视图按 `from/to` 拉取，可按老师、课程类型（`course`）、学员分组（`group`）筛选；`GET /schedules/teachers` 返回可选老师。
 - 新建支持 `repeat_weeks`（1–8），整批冲突则全部拒绝（409 `SCHEDULE_CONFLICT`）。
 - 点名状态：`pending/present/leave/absent`；`present` 触发扣课时；改回请假不自动退课时。
 
@@ -133,6 +134,7 @@ submission: 每次重交 version+1，历史保留
 **排课 / 课时 / 历史预约**
 `GET /portal/schedules?student_id=&from=&to=`（家长只读）
 `GET/POST /schedules`、`GET /schedules/teachers`、`GET/PATCH/DELETE /schedules/{id}`
+`GET/POST /course-types`、`DELETE /course-types/{id}`（owner 增删）
 `GET /lesson-accounts`、`GET /lesson-accounts/{studentID}`、`POST /lesson-accounts/{studentID}/purchase`、`POST /lesson-accounts/{studentID}/adjust`
 历史预约（第一版至今停写、只读，家长端未启用）：`GET/POST /slots`、`POST /slots/batch`、`PATCH/DELETE /slots/{id}`、`GET /bookings`、`POST /bookings/{id}/approve|reject|complete|no-show`、`GET /calendar/bookings`、`GET /portal/slots`、`GET /portal/bookings`
 

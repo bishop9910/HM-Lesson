@@ -9,6 +9,7 @@ import (
 
 type fakeScheduleRepo struct {
 	items        map[string]*Schedule
+	courseTypes  map[string]*CourseType
 	conflict     bool
 	createdBatch [][]*Schedule
 	updated      UpdateScheduleInput
@@ -16,7 +17,7 @@ type fakeScheduleRepo struct {
 }
 
 func newFakeScheduleRepo() *fakeScheduleRepo {
-	return &fakeScheduleRepo{items: map[string]*Schedule{}}
+	return &fakeScheduleRepo{items: map[string]*Schedule{}, courseTypes: map[string]*CourseType{}}
 }
 
 func (f *fakeScheduleRepo) List(context.Context, ScheduleFilter) ([]Schedule, error) {
@@ -59,6 +60,42 @@ func (f *fakeScheduleRepo) HasConflict(context.Context, string, string, string, 
 func (f *fakeScheduleRepo) ConsumeLesson(context.Context, string, string) (*ScheduleConsume, error) {
 	f.consumed++
 	return &ScheduleConsume{Consumed: true}, nil
+}
+
+func (f *fakeScheduleRepo) ListCourseTypes(context.Context) ([]CourseType, error) {
+	out := make([]CourseType, 0, len(f.courseTypes))
+	for _, it := range f.courseTypes {
+		out = append(out, *it)
+	}
+	return out, nil
+}
+
+func (f *fakeScheduleRepo) GetCourseType(_ context.Context, id string) (*CourseType, error) {
+	it, ok := f.courseTypes[id]
+	if !ok {
+		return nil, ErrCourseTypeNotFound
+	}
+	copy := *it
+	return &copy, nil
+}
+
+func (f *fakeScheduleRepo) CreateCourseType(_ context.Context, item *CourseType) error {
+	for _, existing := range f.courseTypes {
+		if existing.Name == item.Name {
+			return ErrCourseTypeExists
+		}
+	}
+	copy := *item
+	f.courseTypes[item.ID] = &copy
+	return nil
+}
+
+func (f *fakeScheduleRepo) DeleteCourseType(_ context.Context, id string) error {
+	if _, ok := f.courseTypes[id]; !ok {
+		return ErrCourseTypeNotFound
+	}
+	delete(f.courseTypes, id)
+	return nil
 }
 
 func TestCreateScheduleRepeatsWeekly(t *testing.T) {
@@ -184,5 +221,29 @@ func TestValidateSchedulePhotosLimit(t *testing.T) {
 	}
 	if _, err := validateSchedulePhotos(photos); !errors.Is(err, ErrInvalidSchedule) {
 		t.Fatalf("want ErrInvalidSchedule, got %v", err)
+	}
+}
+
+func TestCourseTypeCreateAndDelete(t *testing.T) {
+	repo := newFakeScheduleRepo()
+	uc := NewScheduleUsecase(repo)
+	created, err := uc.CreateCourseType(context.Background(), "staff-1", " 数学一对一 ")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if created.Name != "数学一对一" {
+		t.Fatalf("unexpected name: %q", created.Name)
+	}
+	if _, err := uc.CreateCourseType(context.Background(), "staff-1", "数学一对一"); !errors.Is(err, ErrCourseTypeExists) {
+		t.Fatalf("want ErrCourseTypeExists, got %v", err)
+	}
+	if _, err := uc.CreateCourseType(context.Background(), "staff-1", "  "); !errors.Is(err, ErrInvalidCourseType) {
+		t.Fatalf("want ErrInvalidCourseType, got %v", err)
+	}
+	if err := uc.DeleteCourseType(context.Background(), created.ID); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if err := uc.DeleteCourseType(context.Background(), created.ID); !errors.Is(err, ErrCourseTypeNotFound) {
+		t.Fatalf("want ErrCourseTypeNotFound, got %v", err)
 	}
 }

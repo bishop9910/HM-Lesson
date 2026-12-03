@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { onLoad } from "@dcloudio/uni-app";
 import { ApiError } from "@/utils/request";
 import { uploadImage } from "@/utils/cloud";
@@ -31,7 +31,7 @@ const homeworkLabels: Record<HomeworkStatus, string> = {
   reviewed: "已批改",
 };
 
-const { findLesson, fetchOne, updateLesson, removeLesson } = useSchedule();
+const { state, findLesson, fetchOne, updateLesson, removeLesson, loadCourseTypes } = useSchedule();
 const id = ref("");
 const lesson = ref<ScheduleLesson | null>(null);
 const error = ref("");
@@ -40,6 +40,9 @@ const extraName = ref("");
 const extraStatus = ref<AttendanceStatus>("present");
 const uploading = ref(false);
 const savedFlash = ref(false);
+const courseKnown = computed(() =>
+  !!lesson.value && state.courseTypes.some((item) => item.name === lesson.value?.course),
+);
 
 function toastError(e: unknown): void {
   uni.showToast({ title: e instanceof ApiError ? e.message : "操作失败", icon: "none" });
@@ -202,12 +205,29 @@ async function remove(): Promise<void> {
   });
 }
 
+function changeCourse(): void {
+  if (!lesson.value) return;
+  if (state.courseTypes.length === 0) {
+    uni.showToast({ title: "还没有课程类型，请负责人先添加", icon: "none" });
+    return;
+  }
+  const names = state.courseTypes.map((item) => item.name);
+  uni.showActionSheet({
+    itemList: names,
+    success: (res) => {
+      const next = names[res.tapIndex];
+      if (next) void patch({ course: next });
+    },
+  });
+}
+
 onLoad(async (options) => {
   id.value = (options?.id as string) || "";
   if (!id.value) {
     error.value = "没有找到这节课，可能已被删除。";
     return;
   }
+  await loadCourseTypes();
   lesson.value = findLesson(id.value) || (await fetchOne(id.value)) || null;
   if (!lesson.value) error.value = "没有找到这节课，可能已被删除。";
 });
@@ -220,13 +240,19 @@ onLoad(async (options) => {
     <template v-else-if="lesson">
       <view class="hero">
         <view class="hero-top">
-          <text class="hero-course">{{ lesson.course }}</text>
+          <view class="hero-course-wrap" @tap="changeCourse">
+            <text class="hero-course" :class="{ 'hero-course--unknown': !courseKnown }">
+              {{ courseKnown ? lesson.course : "未知课程" }}
+            </text>
+            <text class="hero-course-edit">更换</text>
+          </view>
           <view class="hero-status" :class="`hero-status--${lesson.attendance}`">
             {{ statusLabel(lesson.attendance) }}
           </view>
         </view>
         <text class="hero-name">{{ lesson.studentName }}</text>
         <text class="hero-meta">{{ WEEK_LABELS[lesson.weekday - 1] }} {{ lesson.start }}–{{ lesson.end }} · {{ fmtDuration() }} · {{ lesson.room }}</text>
+        <text v-if="!courseKnown" class="hero-warn">课程类型已被删除，点课程名重新选择</text>
         <view class="hero-foot">
           <text class="hero-teacher">{{ lesson.teacher }}</text>
           <text class="hero-remain">剩余 {{ lesson.remainingHours }} 课时</text>
@@ -386,10 +412,37 @@ onLoad(async (options) => {
   justify-content: space-between;
 }
 
+.hero-course-wrap {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44rpx;
+}
+
 .hero-course {
   font-size: 22rpx;
   letter-spacing: 2rpx;
   color: rgba(34, 48, 42, 0.6);
+}
+
+.hero-course--unknown {
+  color: $hm-danger;
+  font-weight: 600;
+}
+
+.hero-course-edit {
+  margin-left: 10rpx;
+  padding: 2rpx 10rpx;
+  border: 1rpx solid rgba(15, 118, 110, 0.3);
+  border-radius: 999rpx;
+  font-size: 18rpx;
+  color: $hm-primary-strong;
+}
+
+.hero-warn {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 20rpx;
+  color: $hm-danger;
 }
 
 .hero-status {

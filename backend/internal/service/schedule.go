@@ -90,6 +90,8 @@ func (s *Server) ListSchedules(ctx khttp.Context) error {
 		From: from, To: to,
 		TeacherID: ctx.Query().Get("teacher_id"),
 		StudentID: ctx.Query().Get("student_id"),
+		Course:    ctx.Query().Get("course"),
+		Group:     ctx.Query().Get("group"),
 	})
 	if err != nil {
 		return mapScheduleError(ctx, err)
@@ -249,6 +251,63 @@ func (s *Server) DeleteSchedule(ctx khttp.Context) error {
 	return ctx.JSON(http.StatusOK, map[string]any{"status": "ok"})
 }
 
+type courseTypeDTO struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	SortOrder int    `json:"sort_order"`
+}
+
+func (s *Server) ListCourseTypes(ctx khttp.Context) error {
+	if _, err := s.requireStaff(ctx, false); err != nil {
+		return err
+	}
+	items, err := s.schedules.CourseTypes(ctx)
+	if err != nil {
+		return mapScheduleError(ctx, err)
+	}
+	out := make([]courseTypeDTO, 0, len(items))
+	for _, it := range items {
+		out = append(out, courseTypeDTO{ID: it.ID, Name: it.Name, SortOrder: it.SortOrder})
+	}
+	return ctx.JSON(http.StatusOK, map[string]any{"items": out})
+}
+
+type createCourseTypeRequest struct {
+	Name string `json:"name"`
+}
+
+func (s *Server) CreateCourseType(ctx khttp.Context) error {
+	staff, err := s.requireStaff(ctx, true)
+	if err != nil {
+		return err
+	}
+	var req createCourseTypeRequest
+	if err := ctx.Bind(&req); err != nil {
+		return fail(ctx, http.StatusBadRequest, "BAD_REQUEST", "请求格式错误")
+	}
+	item, err := s.schedules.CreateCourseType(ctx, staff.ID, req.Name)
+	if err != nil {
+		return mapScheduleError(ctx, err)
+	}
+	s.ops.Record(ctx, staff, "course_type.create", "course_type", item.ID, `{"ok":true}`)
+	return ctx.JSON(http.StatusCreated, map[string]any{
+		"course_type": courseTypeDTO{ID: item.ID, Name: item.Name, SortOrder: item.SortOrder},
+	})
+}
+
+func (s *Server) DeleteCourseType(ctx khttp.Context) error {
+	staff, err := s.requireStaff(ctx, true)
+	if err != nil {
+		return err
+	}
+	id := ctx.Vars().Get("id")
+	if err := s.schedules.DeleteCourseType(ctx, id); err != nil {
+		return mapScheduleError(ctx, err)
+	}
+	s.ops.Record(ctx, staff, "course_type.delete", "course_type", id, `{"ok":true}`)
+	return ctx.JSON(http.StatusOK, map[string]any{"status": "ok"})
+}
+
 func mapScheduleError(ctx khttp.Context, err error) error {
 	switch {
 	case errors.Is(err, biz.ErrScheduleNotFound):
@@ -257,6 +316,12 @@ func mapScheduleError(ctx khttp.Context, err error) error {
 		return fail(ctx, http.StatusConflict, "SCHEDULE_CONFLICT", "该学员或老师在这个时间段已有课")
 	case errors.Is(err, biz.ErrInvalidSchedule):
 		return fail(ctx, http.StatusBadRequest, "INVALID_SCHEDULE", "排课参数不合法")
+	case errors.Is(err, biz.ErrCourseTypeNotFound):
+		return fail(ctx, http.StatusNotFound, "COURSE_TYPE_NOT_FOUND", "课程类型不存在")
+	case errors.Is(err, biz.ErrCourseTypeExists):
+		return fail(ctx, http.StatusConflict, "COURSE_TYPE_EXISTS", "课程类型已存在")
+	case errors.Is(err, biz.ErrInvalidCourseType):
+		return fail(ctx, http.StatusBadRequest, "INVALID_COURSE_TYPE", "课程类型不合法")
 	default:
 		return fail(ctx, http.StatusInternalServerError, "INTERNAL", "排课操作失败")
 	}
