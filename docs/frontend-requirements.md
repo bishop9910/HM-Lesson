@@ -1,6 +1,6 @@
 # 前端需求 · HM-Lesson 小程序
 
-> 当前代码 `v1.9.0`，体验版 `1.9.0+1`。一个微信小程序：家长端主包 + 教师模式 `pkg-teacher` 分包。
+> 当前代码 `v1.9.1`（待发布），体验版 `1.9.0+1`。一个微信小程序：家长端主包 + 教师模式 `pkg-teacher` 分包。
 > 技术：uni-app（Vue3 + Vite + TS）+ wot-design-uni + SCSS 设计令牌；请求统一走 `utils/request.ts`（`wx.cloud.callContainer`）。
 
 ## 1. 全局约定

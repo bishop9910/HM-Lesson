@@ -4,7 +4,7 @@
 
 ## 1. 当前状态
 
-- **代码版本**：`v1.9.0`（1.9 系列第 1 个版本）。后端版本见 `backend/internal/version/version.go`；小程序见 `frontend/apps/mp/src/manifest.json`（versionCode `190`）；`/healthz` 返回运行版本。
+- **代码版本**：`v1.9.1`（1.9 系列第 2 个版本，1.9.x 属第一版）。后端版本见 `backend/internal/version/version.go`；小程序见 `frontend/apps/mp/src/manifest.json`（versionCode `191`）；`/healthz` 返回运行版本。
 - **线上后端**：已部署 `v1.9.0`，生产库迁移 18 个（`000001`~`000018`）。
 - **小程序体验版**：`1.9.0+1`（总包 687,116 B≈671 KB，主包 297,676 B≈291 KB，教师分包 389,440 B≈380 KB）。
 - **生产数据**：2026-12-03 已清空业务数据，只保留 owner、内部 `system`、6 个资料分类、24 条可见性矩阵与 18 条迁移记录。
@@ -145,7 +145,7 @@ pnpm build:mp-weixin
 
 详见 [`docs/deploy-wechat-cloudrun.md`](docs/deploy-wechat-cloudrun.md)。要点：
 
-1. 构建镜像（根 `Dockerfile`，`ARG VERSION=1.9.0`）。
+1. 构建镜像（根 `Dockerfile`，`ARG VERSION=1.9.1`）。
 2. 云托管环境变量：`HM_DB_DSN`、`HM_JWT_SECRET`、`HM_WX_APP_ID`、`HM_WX_CALL_MODE=cloud`、`HM_WX_SUBSCRIBE_TEMPLATES`、`HM_BOOTSTRAP_PASSWORD`（首启后删除）等。
 3. 订阅消息走云调用，需在云托管控制台配置 `subscribeMessage.send` 权限与 URL 白名单（`http://api.weixin.qq.com/cgi-bin/message/subscribe/send`）。
 4. 上线后关闭公网访问，删除 bootstrap/system 初始密码，轮换 DB 账号。
