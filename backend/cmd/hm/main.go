@@ -111,6 +111,7 @@ func main() {
 	router.POST("/api/v1/portal/notifications/read-all", authSrv.ReadAllNotifications)
 	router.POST("/api/v1/portal/notifications/{id}/read", authSrv.ReadNotification)
 	router.GET("/api/v1/portal/students/{id}", authSrv.PortalStudent)
+	router.GET("/api/v1/portal/students/{id}/observations", authSrv.PortalObservations)
 	// 工作 1：已登录家长凭邀请码加绑学员（预览不消耗邀请码）。
 	router.POST("/api/v1/portal/binding-codes/preview", authSrv.PreviewBindingCode)
 	router.POST("/api/v1/portal/binding-codes/redeem", authSrv.PortalRedeemBindingCode)

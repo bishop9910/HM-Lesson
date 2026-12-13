@@ -32,9 +32,16 @@ interface Detail {
   expires_at?: string;
   lessons: Lesson[];
 }
+interface Observation {
+  id: string;
+  category: string;
+  content: string;
+  observed_at: string;
+}
 
 const id = ref("");
 const detail = ref<Detail | null>(null);
+const observations = ref<Observation[]>([]);
 const loading = ref(false);
 const errorText = ref("");
 const gradeLabels: Record<string, string> = {
@@ -54,6 +61,13 @@ const kindLabels: Record<string, string> = {
   adjust: "调整",
   refund: "退课",
 };
+const obsLabels: Record<string, string> = {
+  classroom: "课堂表现",
+  homework: "作业分析",
+  study: "学习状态",
+  communication: "沟通记录",
+  other: "其他",
+};
 const pendingCount = computed(
   () => detail.value?.tasks.filter((t) => t.status === "pending" || t.status === "returned").length ?? 0,
 );
@@ -63,7 +77,12 @@ async function load(): Promise<void> {
   loading.value = true;
   errorText.value = "";
   try {
-    detail.value = await request<Detail>(`/api/v1/portal/students/${id.value}`, "GET", undefined, "guardian");
+    const [d, o] = await Promise.all([
+      request<Detail>(`/api/v1/portal/students/${id.value}`, "GET", undefined, "guardian"),
+      request<{ items: Observation[] }>(`/api/v1/portal/students/${id.value}/observations`, "GET", undefined, "guardian"),
+    ]);
+    detail.value = d;
+    observations.value = o.items || [];
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       uni.removeStorageSync("hm_guardian_token");
@@ -114,6 +133,21 @@ function goBack(): void {
             <text class="row-sub">{{ task.due_at ? `截止 ${task.due_at.slice(0, 10)}` : "未设截止" }}</text>
           </view>
           <text class="tag">{{ statusLabels[task.status] || task.status }}</text>
+        </view>
+      </view>
+
+      <view class="section">
+        <view class="section-head">
+          <text class="section-title">学情反馈</text>
+          <text class="section-sub">{{ observations.length }} 条</text>
+        </view>
+        <view v-if="!observations.length" class="hint">老师还没有填写学情。</view>
+        <view v-for="item in observations" :key="item.id" class="obs">
+          <view class="row">
+            <text class="obs-tag">{{ obsLabels[item.category] || item.category }}</text>
+            <text class="row-sub">{{ item.observed_at?.slice(0, 10) }}</text>
+          </view>
+          <text class="obs-content">{{ item.content }}</text>
         </view>
       </view>
 
@@ -242,6 +276,31 @@ function goBack(): void {
   font-size: 22rpx;
   color: $hm-primary-strong;
   background: #ccfbf1;
+}
+
+.obs {
+  padding: 18rpx 0;
+  border-bottom: 1rpx solid $hm-rule;
+}
+
+.obs:last-child {
+  border-bottom: none;
+}
+
+.obs-tag {
+  padding: 3rpx 12rpx;
+  border-radius: 14rpx;
+  font-size: 21rpx;
+  color: $hm-primary-strong;
+  background: #ccfbf1;
+}
+
+.obs-content {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 26rpx;
+  line-height: 1.6;
+  color: $hm-ink;
 }
 
 .delta {

@@ -27,6 +27,8 @@ interface Schedule {
   end_time: string;
   room: string;
   attendance: string;
+  rating?: string;
+  note?: string;
 }
 
 interface WeekDay {
@@ -48,6 +50,11 @@ const attendanceLabel: Record<string, string> = {
   present: "已到课",
   leave: "请假",
   absent: "缺席",
+};
+const ratingLabel: Record<string, string> = {
+  excellent: "优秀",
+  good: "良好",
+  improve: "待提升",
 };
 
 function pad(n: number): string {
@@ -224,6 +231,8 @@ onShow(async () => {
                 <text class="badge" :class="item.attendance">{{ attendanceLabel[item.attendance] ?? "待上课" }}</text>
               </view>
               <text class="meta">{{ item.teacher_name }}<text v-if="item.room"> · {{ item.room }}</text></text>
+              <text v-if="item.rating" class="perf">课堂表现：{{ ratingLabel[item.rating] || item.rating }}</text>
+              <text v-if="item.note" class="perf-note">{{ item.note }}</text>
             </view>
           </view>
         </view>
@@ -270,6 +279,8 @@ onShow(async () => {
 .badge.leave { color: $hm-accent; }
 .badge.absent { color: $hm-danger; }
 .meta { display: block; margin-top: 8rpx; color: $hm-muted; font-size: 23rpx; }
+.perf { display: block; margin-top: 10rpx; font-size: 23rpx; color: $hm-primary-strong; }
+.perf-note { display: block; margin-top: 4rpx; font-size: 23rpx; line-height: 1.5; color: $hm-ink; }
 .hint { color: $hm-muted; text-align: center; padding: 40rpx 0; font-size: 25rpx; }
 .hint.error { color: $hm-danger; }
 </style>

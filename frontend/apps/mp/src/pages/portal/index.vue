@@ -37,6 +37,14 @@ interface NotificationItem {
   ref_type: string;
   ref_id: string;
 }
+interface LessonLite {
+  id: string;
+  kind: string;
+  delta_hours: number;
+  balance_after: number;
+  note: string;
+  created_at: string;
+}
 
 interface SubscriptionItem {
   template_key: string;
@@ -64,6 +72,13 @@ const subscriptions = ref<SubscriptionItem[]>([]);
 const subscribing = ref(false);
 const selectedStudentId = ref(readSelectedStudentId());
 const weekLessons = ref(0);
+const recentLessons = ref<LessonLite[]>([]);
+const lessonKindLabel: Record<string, string> = {
+  purchase: "购买",
+  consume: "消课",
+  adjust: "调整",
+  refund: "退课",
+};
 
 const phone = computed(() => home.value?.guardian.phone ?? "");
 
@@ -80,6 +95,7 @@ async function load(): Promise<void> {
     selectedStudentId.value = resolveStudentId(home.value.students, selectedStudentId.value);
     writeSelectedStudentId(selectedStudentId.value);
     void loadWeekLessons();
+    void loadRecentLessons();
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       uni.removeStorageSync("hm_guardian_token");
@@ -245,10 +261,29 @@ async function loadWeekLessons(): Promise<void> {
   }
 }
 
+async function loadRecentLessons(): Promise<void> {
+  if (!selectedStudentId.value) {
+    recentLessons.value = [];
+    return;
+  }
+  try {
+    const res = await request<{ lessons: LessonLite[] }>(
+      `/api/v1/portal/students/${encodeURIComponent(selectedStudentId.value)}`,
+      "GET",
+      undefined,
+      "guardian",
+    );
+    recentLessons.value = (res.lessons || []).slice(0, 3);
+  } catch {
+    recentLessons.value = [];
+  }
+}
+
 function selectStudent(id: string): void {
   selectedStudentId.value = id;
   writeSelectedStudentId(id);
   void loadWeekLessons();
+  void loadRecentLessons();
 }
 
 function withStudent(path: string): string {
@@ -336,7 +371,7 @@ function goNotices(): void {
           <text class="stat-value" :class="{ warn: home.pending_receipts > 0 }">{{ home.pending_receipts }}</text>
           <text class="stat-label">待确认回执</text>
         </view>
-        <view class="stat">
+        <view class="stat" @click="selectedStudentId && openStudent(selectedStudentId)">
           <text class="stat-value" :class="{ warn: home.balance_hours <= 2 }">{{ home.balance_hours }}</text>
           <text class="stat-label">剩余课时</text>
         </view>
@@ -362,6 +397,20 @@ function goNotices(): void {
         <button class="reminder-btn" :disabled="subscribing" :loading="subscribing" @click="enableReminders">
           {{ reminderRemaining > 0 ? "再开一次" : "开启提醒" }}
         </button>
+      </view>
+
+      <view v-if="recentLessons.length" class="recent">
+        <view class="recent-head">
+          <text class="recent-title">最近消课</text>
+          <text class="recent-more" @tap="selectedStudentId && openStudent(selectedStudentId)">全部记录</text>
+        </view>
+        <view v-for="item in recentLessons" :key="item.id" class="recent-row">
+          <view class="recent-main">
+            <text class="recent-name">{{ lessonKindLabel[item.kind] || item.kind }}{{ item.note ? ` · ${item.note}` : "" }}</text>
+            <text class="recent-sub">{{ item.created_at.slice(0, 10) }} · 余额 {{ item.balance_after }}</text>
+          </view>
+          <text class="recent-delta">{{ item.delta_hours > 0 ? "+" : "" }}{{ item.delta_hours }}</text>
+        </view>
       </view>
 
       <view v-if="!home.students.length" class="empty">
@@ -601,6 +650,65 @@ function goNotices(): void {
 
 .stat-value.warn {
   color: $hm-accent;
+}
+
+.recent {
+  margin-top: 22rpx;
+  background: $hm-surface;
+  border: 1rpx solid $hm-rule;
+  border-radius: $hm-radius;
+  padding: 22rpx 24rpx;
+}
+
+.recent-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 10rpx;
+}
+
+.recent-title {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: $hm-ink;
+}
+
+.recent-more {
+  font-size: 22rpx;
+  color: $hm-primary-strong;
+}
+
+.recent-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14rpx 0;
+  border-top: 1rpx solid $hm-rule;
+}
+
+.recent-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.recent-name {
+  display: block;
+  font-size: 26rpx;
+  color: $hm-ink;
+}
+
+.recent-sub {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: $hm-muted;
+}
+
+.recent-delta {
+  flex: none;
+  font-size: 28rpx;
+  font-weight: 600;
+  color: $hm-primary;
 }
 
 .next-booking {

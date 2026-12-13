@@ -377,6 +377,31 @@ func (s *Server) ListObservations(ctx khttp.Context) error {
 	return ctx.JSON(http.StatusOK, map[string]any{"items": out})
 }
 
+// PortalObservations 家长查看孩子可见的学情记录（课堂表现/作业分析等）。
+func (s *Server) PortalObservations(ctx khttp.Context) error {
+	gid, err := s.requireGuardian(ctx)
+	if err != nil {
+		return err
+	}
+	studentID := ctx.Vars().Get("id")
+	ok, err := s.learning.GuardianStudentOK(ctx, gid, studentID)
+	if err != nil {
+		return fail(ctx, http.StatusInternalServerError, "INTERNAL", "读取失败")
+	}
+	if !ok {
+		return fail(ctx, http.StatusNotFound, "NOT_FOUND", "学员不存在")
+	}
+	items, err := s.learning.ListObservations(ctx, studentID, false)
+	if err != nil {
+		return mapLearningError(ctx, err)
+	}
+	out := make([]observationDTO, 0, len(items))
+	for _, it := range items {
+		out = append(out, toObservationDTO(it))
+	}
+	return ctx.JSON(http.StatusOK, map[string]any{"items": out})
+}
+
 type createObservationRequest struct {
 	ObservedAt        string `json:"observed_at"`
 	Category          string `json:"category"`

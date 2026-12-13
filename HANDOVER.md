@@ -125,6 +125,8 @@ pkg/                    # authz、wx、notify、storage、xlsx、idgen
 | 体验 | 全局加载页（500ms）、9 处学员筛选、作业档案详情 |
 | P0.8 | 教师直接排课、家长只读周课表、停用家长自助预约（ADR-044，1.9.0） |
 
+> **进行中（2026-12-13）**：甲方五条体验反馈见 `TODO.md` §P0.9——录播按学员筛选、学情分类+家长通知+家长可见、课堂表现家长可见、课时记录显性化、UI 重构；「可预约时段」与 ADR-044 冲突，待 Q40 确认。
+
 ## 8. 部署与排错
 
 详见 [`docs/deploy-wechat-cloudrun.md`](docs/deploy-wechat-cloudrun.md)。

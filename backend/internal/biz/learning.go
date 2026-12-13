@@ -110,7 +110,7 @@ type HomeworkSummary struct {
 }
 
 var observationCategories = map[string]bool{
-	"study": true, "homework": true, "communication": true, "other": true,
+	"classroom": true, "study": true, "homework": true, "communication": true, "other": true,
 }
 
 var submissionStatuses = map[string]bool{

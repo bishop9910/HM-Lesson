@@ -95,7 +95,7 @@ submission: 每次重交 version+1，历史保留
 
 ## 9. 通知
 
-- 家长站内通知：任务发布/批阅/打回、通知回执等；列表可标记已读。
+- 家长站内通知：任务发布/批阅/打回、通知回执、学情记录（`kind=observation`，仅 `visible_to_guardian`）等；列表可标记已读。
 - 教师站内通知：`staff_notifications`，覆盖学员提交作业（历史预约申请仍可能写入）；工作台/消息页红点。
 - 微信订阅消息：仅 `task_published`、`task_reviewed`、`task_returned` 三条；`HM_WX_SUBSCRIBE_TEMPLATES` 配置，云调用需 URL 白名单。
 - 通知发布：owner/assistant 可发全班/分组/指定学员；家长回执；催办；回执导出 xlsx；已发通知可删（级联回执）。

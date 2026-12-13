@@ -34,6 +34,7 @@ const items = ref<Submission[]>([]);
 const students = ref<StudentLite[]>([]);
 const groupFilter = ref("");
 const gradeFilter = ref("");
+const studentFilter = ref("");
 const loading = ref(false);
 const errorText = ref("");
 const sheet = ref(false);
@@ -47,10 +48,16 @@ const statusLabels: Record<string, string> = {
   returned: "已打回",
 };
 
+const studentOptions = computed(() => filterStudents(students.value, groupFilter.value, gradeFilter.value));
+
 const visibleItems = computed(() => {
-  if (!groupFilter.value && !gradeFilter.value) return items.value;
-  const matched = new Set(filterStudents(students.value, groupFilter.value, gradeFilter.value).map((s) => s.id));
-  return items.value.filter((item) => matched.has(item.student_id));
+  let list = items.value;
+  if (groupFilter.value || gradeFilter.value) {
+    const matched = new Set(studentOptions.value.map((s) => s.id));
+    list = list.filter((item) => matched.has(item.student_id));
+  }
+  if (studentFilter.value) list = list.filter((item) => item.student_id === studentFilter.value);
+  return list;
 });
 
 async function loadStudents(): Promise<void> {
@@ -173,16 +180,27 @@ onShow(() => {
         :key="`g-${g.value}`"
         class="fchip"
         :class="{ on: groupFilter === g.value }"
-        @tap="groupFilter = g.value"
+        @tap="groupFilter = g.value; studentFilter = ''"
       >{{ g.label }}</text>
       <text
         v-for="g in STUDENT_GRADE_FILTERS"
         :key="`grade-${g.value}`"
         class="fchip"
         :class="{ on: gradeFilter === g.value }"
-        @tap="gradeFilter = g.value"
+        @tap="gradeFilter = g.value; studentFilter = ''"
       >{{ g.label }}</text>
     </view>
+
+    <scroll-view v-if="studentOptions.length" scroll-x class="student-chips">
+      <text class="fchip" :class="{ on: !studentFilter }" @tap="studentFilter = ''">全部学员</text>
+      <text
+        v-for="s in studentOptions"
+        :key="`stu-${s.id}`"
+        class="fchip"
+        :class="{ on: studentFilter === s.id }"
+        @tap="studentFilter = s.id"
+      >{{ s.name }}</text>
+    </scroll-view>
 
     <view v-if="loading" class="hint">加载中…</view>
     <view v-else-if="errorText" class="hint error" @tap="load">{{ errorText }}（点击重试）</view>
@@ -236,6 +254,8 @@ onShow(() => {
 .tab { padding: 12rpx 24rpx; border-radius: 999rpx; font-size: 24rpx; color: $hm-muted; border: 1rpx solid $hm-rule; }
 .tab.on { background: $hm-primary; color: #fff; border-color: $hm-primary; }
 .filter-chips { display: flex; flex-wrap: wrap; margin-bottom: 14rpx; }
+.student-chips { display: flex; white-space: nowrap; margin-bottom: 16rpx; }
+.student-chips .fchip { flex: none; }
 .fchip { margin: 0 10rpx 10rpx 0; padding: 8rpx 18rpx; border-radius: 999rpx; border: 1rpx solid $hm-rule; background: $hm-paper; font-size: 22rpx; color: $hm-muted; }
 .fchip.on { background: $hm-primary-strong; border-color: $hm-primary-strong; color: #fff; }
 .card { background: rgba(255, 255, 255, 0.45); border: 1rpx solid $hm-rule; border-radius: 14rpx; padding: 22rpx; margin-bottom: 16rpx; }

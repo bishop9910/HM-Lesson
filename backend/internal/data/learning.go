@@ -343,10 +343,43 @@ func (r *learningRepo) ListObservations(ctx context.Context, studentID string, i
 }
 
 func (r *learningRepo) CreateObservation(ctx context.Context, o *biz.Observation) error {
-	return r.db.WithContext(ctx).Exec(`
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec(`
 INSERT INTO student_observations (id, student_id, observed_at, category, content, visible_to_guardian, created_by, created_at, updated_at)
 VALUES (?,?,?,?,?,?,?,?,?)`,
-		o.ID, o.StudentID, o.ObservedAt, o.Category, o.Content, o.VisibleToGuardian, o.CreatedBy, o.CreatedAt, o.UpdatedAt).Error
+			o.ID, o.StudentID, o.ObservedAt, o.Category, o.Content, o.VisibleToGuardian, o.CreatedBy, o.CreatedAt, o.UpdatedAt).Error; err != nil {
+			return err
+		}
+		if !o.VisibleToGuardian {
+			return nil
+		}
+		label := observationLabel(o.Category)
+		body := []rune(label + "：" + o.Content)
+		if len(body) > 80 {
+			body = append(body[:80], '…')
+		}
+		return tx.Exec(`
+INSERT INTO notifications (id,guardian_id,student_id,kind,title,body,ref_type,ref_id,created_at)
+SELECT UUID(),sg.guardian_id,sg.student_id,'observation','新的学情记录',?,'observation',?,NOW(3)
+FROM student_guardians sg
+JOIN guardians g ON g.id=sg.guardian_id
+WHERE sg.student_id=? AND g.status='active'`, string(body), o.ID, o.StudentID).Error
+	})
+}
+
+func observationLabel(category string) string {
+	switch category {
+	case "classroom":
+		return "课堂表现"
+	case "homework":
+		return "作业分析"
+	case "study":
+		return "学习状态"
+	case "communication":
+		return "沟通记录"
+	default:
+		return "学情反馈"
+	}
 }
 
 func (r *learningRepo) UpdateObservation(ctx context.Context, studentID, id string, in biz.UpdateObservationInput) (*biz.Observation, error) {
