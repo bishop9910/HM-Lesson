@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"time"
@@ -298,21 +299,73 @@ func (r *scheduleRepo) Update(ctx context.Context, id string, in biz.UpdateSched
 		return nil
 	}
 	args = append(args, id)
-	res := r.db.WithContext(ctx).Exec(`UPDATE course_schedules SET `+strings.Join(sets, ", ")+` WHERE id = ?`, args...)
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		// MySQL 对“写入与原值相同”的 UPDATE 返回 0 行，不能据此判定不存在。
-		var exists int
-		if err := r.db.WithContext(ctx).Raw(`SELECT COUNT(*) FROM course_schedules WHERE id = ?`, id).Scan(&exists).Error; err != nil {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var before struct {
+			StudentID string
+			Course    string
+			Date      time.Time
+			StartTime string
+			Rating    sql.NullString
+			Note      sql.NullString
+		}
+		if err := tx.Raw(`SELECT student_id, course, schedule_date, start_time, rating, note
+			FROM course_schedules WHERE id = ?`, id).Scan(&before).Error; err != nil {
 			return err
 		}
-		if exists == 0 {
+		if before.StudentID == "" {
 			return biz.ErrScheduleNotFound
 		}
+		res := tx.Exec(`UPDATE course_schedules SET `+strings.Join(sets, ", ")+` WHERE id = ?`, args...)
+		if res.Error != nil {
+			return res.Error
+		}
+		// 课堂表现（评分/评语）发生变化时，给绑定家长写站内反馈；点名、照片等更新不打扰家长。
+		rating := before.Rating.String
+		if in.Rating != nil {
+			rating = strings.TrimSpace(*in.Rating)
+		}
+		note := before.Note.String
+		if in.Note != nil {
+			note = strings.TrimSpace(*in.Note)
+		}
+		ratingChanged := in.Rating != nil && rating != before.Rating.String
+		noteChanged := in.Note != nil && note != before.Note.String
+		if (ratingChanged || noteChanged) && (rating != "" || note != "") {
+			body := fmt.Sprintf("%s %s %s", before.Course, before.Date.Format("01-02"), before.StartTime)
+			if label := classroomRatingLabel(rating); label != "" {
+				body += " · " + label
+			}
+			if note != "" {
+				body += " · " + note
+			}
+			if len([]rune(body)) > 500 {
+				body = string([]rune(body)[:500])
+			}
+			if err := tx.Exec(`
+INSERT INTO notifications (id,guardian_id,student_id,kind,title,body,ref_type,ref_id,created_at)
+SELECT UUID(),sg.guardian_id,?,?,?,?,'schedule',?,NOW(3)
+FROM student_guardians sg
+JOIN guardians g ON g.id=sg.guardian_id
+WHERE sg.student_id=? AND g.status='active'`,
+				before.StudentID, "classroom", "课堂表现反馈", body, id, before.StudentID).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func classroomRatingLabel(rating string) string {
+	switch rating {
+	case "excellent":
+		return "表现优秀"
+	case "good":
+		return "表现良好"
+	case "improve":
+		return "需要提升"
+	default:
+		return ""
 	}
-	return nil
 }
 
 func (r *scheduleRepo) Delete(ctx context.Context, id string) error {

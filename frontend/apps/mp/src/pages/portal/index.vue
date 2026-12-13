@@ -4,7 +4,6 @@ import { onShow } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
 import {
   gradeLabel,
-  groupLabel,
   readSelectedStudentId,
   resolveStudentId,
   writeSelectedStudentId,
@@ -71,6 +70,9 @@ const unreadNotices = ref(0);
 const subscriptions = ref<SubscriptionItem[]>([]);
 const subscribing = ref(false);
 const selectedStudentId = ref(readSelectedStudentId());
+const selectedStudent = computed(
+  () => home.value?.students.find((item) => item.id === selectedStudentId.value) ?? null,
+);
 const weekLessons = ref(0);
 const recentLessons = ref<LessonLite[]>([]);
 const lessonKindLabel: Record<string, string> = {
@@ -360,8 +362,21 @@ function goNotices(): void {
           </view>
         </view>
         <text v-else class="children-empty">还没有关联学员，点「添加学员」输入老师给的 6 位绑定码。</text>
+        <view v-if="selectedStudent" class="child-card" @tap="openStudent(selectedStudent.id)">
+          <view class="child-main">
+            <text class="child-name">{{ selectedStudent.name }}</text>
+            <text class="child-meta">
+              {{ gradeLabel(selectedStudent.grade) }} · {{ selectedStudent.school || "未填学校" }}
+            </text>
+          </view>
+          <text class="child-more">学习档案 ›</text>
+        </view>
       </view>
 
+      <view class="section-head">
+        <text class="section-title">本周概览</text>
+        <text class="section-hint">点数字看明细</text>
+      </view>
       <view class="stats">
         <view class="stat" @click="goTasks">
           <text class="stat-value">{{ home.pending_tasks }}</text>
@@ -419,25 +434,13 @@ function goNotices(): void {
         <button class="empty-btn" @tap="goAddStudent">添加学员</button>
       </view>
 
-      <view
-        v-for="student in home.students"
-        :key="student.id"
-        class="card"
-        :class="{ on: student.id === selectedStudentId }"
-        @click="openStudent(student.id)"
-      >
-        <view class="card-top">
-          <text class="name">{{ student.name }}</text>
-          <text class="badge">{{ groupLabel(student.group_code) }}</text>
-        </view>
-        <text class="meta">{{ gradeLabel(student.grade) }} · {{ student.school || "未填学校" }}</text>
-      </view>
-
-      <view class="quick">
-        <button class="ghost" @click="goTasks">我的任务</button>
-        <button class="ghost" @click="goBooking">预约上课</button>
+      <view class="section-head">
+        <text class="section-title">快捷入口</text>
+        <text class="section-hint">常用功能</text>
       </view>
       <view class="quick quick-grid">
+        <button class="ghost" @click="goTasks">我的任务</button>
+        <button class="ghost" @click="goBooking">预约上课</button>
         <button class="ghost" @click="goMaterials">学习资料</button>
         <button class="ghost" @click="goRecording">录播提交</button>
         <view class="quick-cell">
@@ -447,7 +450,7 @@ function goNotices(): void {
         <button class="ghost" @click="goArchive">作业档案</button>
       </view>
 
-      <button class="ghost" @click="goHome">回到首页</button>
+      <button class="ghost back-home" @click="goHome">回到首页</button>
     </template>
   </view>
 </template>
@@ -590,6 +593,61 @@ function goNotices(): void {
   font-size: 24rpx;
   line-height: 1.6;
   color: $hm-muted;
+}
+
+.child-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 18rpx;
+  padding: 20rpx 24rpx;
+  border-radius: $hm-radius;
+  background: $hm-surface;
+  border: 1rpx solid $hm-border;
+}
+
+.child-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.child-name {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: $hm-ink;
+}
+
+.child-meta {
+  font-size: 24rpx;
+  color: $hm-muted;
+}
+
+.child-more {
+  font-size: 24rpx;
+  color: $hm-primary-strong;
+}
+
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: 30rpx;
+}
+
+.section-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: $hm-ink;
+}
+
+.section-hint {
+  font-size: 22rpx;
+  color: $hm-muted;
+}
+
+.back-home {
+  margin-top: 26rpx;
 }
 
 .card.on {

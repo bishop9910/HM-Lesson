@@ -109,6 +109,36 @@ const actions = computed<ActionItem[]>(() => {
   );
 });
 
+const GROUP_OF: Record<ActionKey, string> = {
+  tasks: "教学与排课",
+  reviews: "教学与排课",
+  schedule: "教学与排课",
+  recording: "教学与排课",
+  archive: "教学与排课",
+  classes: "教学与排课",
+  slots: "教学与排课",
+  bookings: "教学与排课",
+  students: "学员与课时",
+  guardians: "学员与课时",
+  lessons: "学员与课时",
+  materials: "资料与通知",
+  notices: "资料与通知",
+  messages: "资料与通知",
+  board: "资料与通知",
+  import: "账号与系统",
+  staff: "账号与系统",
+  password: "账号与系统",
+  system: "账号与系统",
+};
+const GROUP_ORDER = ["教学与排课", "学员与课时", "资料与通知", "账号与系统"];
+
+const actionGroups = computed(() =>
+  GROUP_ORDER.map((title) => ({
+    title,
+    items: actions.value.filter((item) => GROUP_OF[item.key] === title),
+  })).filter((group) => group.items.length > 0),
+);
+
 async function load(): Promise<void> {
   if (!session.token) {
     uni.reLaunch({ url: "/pkg-teacher/pages/login/index" });
@@ -204,25 +234,28 @@ function logout(): void {
     </view>
 
     <view class="section-head">
-      <text class="section-title">常用操作</text>
-      <text class="section-hint">点按进入</text>
+      <text class="section-title">功能入口</text>
+      <text class="section-hint">按职责分组</text>
     </view>
 
-    <view class="actions">
-      <view
-        v-for="item in actions"
-        :key="item.key"
-        class="action"
-        :class="{ 'action--primary': item.primary }"
-        hover-class="action--pressed"
-        @click="go(item.key)"
-      >
-        <view class="action-icon">{{ item.icon }}</view>
-        <view class="action-copy">
-          <text class="action-title">{{ item.title }}</text>
-          <text class="action-desc">{{ item.desc }}</text>
+    <view v-for="group in actionGroups" :key="group.title" class="action-group">
+      <text class="group-title">{{ group.title }}</text>
+      <view class="actions">
+        <view
+          v-for="item in group.items"
+          :key="item.key"
+          class="action"
+          :class="{ 'action--primary': item.primary }"
+          hover-class="action--pressed"
+          @click="go(item.key)"
+        >
+          <view class="action-icon">{{ item.icon }}</view>
+          <view class="action-copy">
+            <text class="action-title">{{ item.title }}</text>
+            <text class="action-desc">{{ item.desc }}</text>
+          </view>
+          <text v-if="item.badge" class="action-badge">{{ item.badge }}</text>
         </view>
-        <text v-if="item.badge" class="action-badge">{{ item.badge }}</text>
       </view>
     </view>
 
@@ -345,6 +378,19 @@ function logout(): void {
 .section-hint {
   font-size: 21rpx;
   color: rgba(34, 48, 42, 0.45);
+}
+
+.action-group {
+  margin-top: 26rpx;
+}
+
+.group-title {
+  display: block;
+  margin-bottom: 12rpx;
+  font-size: 24rpx;
+  font-weight: 600;
+  letter-spacing: 1rpx;
+  color: rgba(34, 48, 42, 0.55);
 }
 
 .actions {
