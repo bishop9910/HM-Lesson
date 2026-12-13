@@ -37,3 +37,4 @@ backend/.cache/
 # logs / temp
 *.log
 tmp/
+.tmp-*
