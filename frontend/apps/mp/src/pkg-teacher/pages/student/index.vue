@@ -122,7 +122,7 @@ const guardiansLoading = ref(false);
 const guardianBusyId = ref("");
 const learningLoading = ref(false);
 const obsOpen = ref(false);
-const obsForm = ref({ observed_at: "", category: "classroom", content: "", visible: false });
+const obsForm = ref({ observed_at: "", category: "classroom", content: "", visible: true });
 const obsCategories = [
   { value: "classroom", label: "课堂表现" },
   { value: "homework", label: "作业分析" },
@@ -241,7 +241,7 @@ function openObservation(): void {
     observed_at: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`,
     category: "classroom",
     content: "",
-    visible: false,
+    visible: true,
   };
   obsOpen.value = true;
 }
