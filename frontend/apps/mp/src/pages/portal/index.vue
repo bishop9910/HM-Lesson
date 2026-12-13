@@ -435,7 +435,7 @@ function goNotices(): void {
 
       <view class="quick">
         <button class="ghost" @click="goTasks">我的任务</button>
-        <button class="ghost" @click="goBooking">我的课表</button>
+        <button class="ghost" @click="goBooking">预约上课</button>
       </view>
       <view class="quick quick-grid">
         <button class="ghost" @click="goMaterials">学习资料</button>

@@ -182,9 +182,11 @@ func main() {
 	router.GET("/api/v1/calendar/bookings", authSrv.CalendarBookings)
 
 	// M4 家长端预约。
-	// ADR-044：家长只读历史预约；不再提供自助预约/撤回。
+	// Q40=A（2026-12-13）：恢复家长查看开放时段、提交预约与撤回；审核仍由老师完成。
 	router.GET("/api/v1/portal/slots", authSrv.PortalSlots)
 	router.GET("/api/v1/portal/bookings", authSrv.PortalBookings)
+	router.POST("/api/v1/portal/bookings", authSrv.PortalCreateBooking)
+	router.POST("/api/v1/portal/bookings/{id}/cancel", authSrv.PortalCancelBooking)
 
 	// M4 课时台账。
 	router.GET("/api/v1/lesson-accounts", authSrv.ListLessonAccounts)
