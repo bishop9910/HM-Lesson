@@ -308,7 +308,7 @@ func (r *scheduleRepo) Update(ctx context.Context, id string, in biz.UpdateSched
 			Rating    sql.NullString
 			Note      sql.NullString
 		}
-		if err := tx.Raw(`SELECT student_id, course, schedule_date, start_time, rating, note
+		if err := tx.Raw(`SELECT student_id, course, schedule_date AS date, start_time, rating, note
 			FROM course_schedules WHERE id = ?`, id).Scan(&before).Error; err != nil {
 			return err
 		}
