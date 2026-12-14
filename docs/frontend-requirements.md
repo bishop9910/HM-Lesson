@@ -11,7 +11,7 @@
 - 进入新页面统一经过 `pages/loading`（`PAGE_LOADING_MS=500`），目标页带 `hm_skip_loading=1`；加载页用品牌字 + 圆环动画。
 - 学员选择/列表统一用 `utils/student-filter.ts` 的分组 + 年级筛选（9 处已接入）；新增页面必须复用。
 - 家长多孩子：门户顶部孩子 chips，选择持久化 `hm_portal_student_id`；任务/预约/录播/档案按当前孩子；资料暂为并集。
-- 视觉：纸色背景、青绿主色、衬线标题、细规则线、无 emoji、触控区 ≥44px。
+- 视觉（2026-12-14 起）：企业经营看板风。冷白灰底 `#f2f5f2`、白卡片、深松绿 `#0b2f2b` 数据头、青绿主色 `#0f766e`、细冷灰线 `#dfe7e1`；数据页标题与数字用无衬线，衬线仅保留在品牌/问候语。
 
 ## 2. 主包页面（家长端）
 
@@ -83,8 +83,9 @@
 
 ## 5. 视觉与组件
 
-- 令牌：`$hm-bg`、`$hm-paper`、`$hm-ink`、`$hm-muted`、`$hm-rule`、`$hm-primary`、`$hm-primary-strong`、`$hm-serif`。
-- 卡片：纸色底、1px 规则线、圆角 16–20rpx；标题衬线；标签 pill。
+- 令牌：`$hm-bg`（冷白 `#f2f5f2`）、`$hm-surface`（白）、`$hm-ink`（`#1b2a26`）、`$hm-muted`、`$hm-rule`（`#dfe7e1`）、`$hm-primary`、`$hm-primary-strong`、`$hm-console`（深松绿）、`$hm-serif`。
+- 卡片：白底、1px 冷灰线、圆角 16–20rpx；数据页标题用无衬线，衬线只用于品牌/问候语。
+- 数据页：深松绿头图 + 四宫格 KPI + 细柱/横条图 + 待办清单；不使用 ECharts，图表用 WXML/CSS 绘制。
 - 表单：sheet 底部弹层带遮罩，点遮罩关闭，内容 `@tap.stop`；picker 用原生 picker。
 - 图片：`uploadImage()` 逐张上传；预览 `uni.previewImage`；缩略图网格。
 - 空态：文案 + 明确下一步按钮（如「添加学员」「去新建任务」）。

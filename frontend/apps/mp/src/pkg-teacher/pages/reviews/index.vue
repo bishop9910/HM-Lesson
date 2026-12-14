@@ -130,9 +130,9 @@ onShow(load);
 .title { font-size: 34rpx; font-weight: 700; }
 .sub { color: $hm-muted; font-size: 24rpx; }
 .filters { display: flex; flex-wrap: wrap; gap: 12rpx; margin-bottom: 14rpx; }
-.chip { padding: 10rpx 20rpx; border: 1rpx solid $hm-rule; border-radius: 999rpx; font-size: 23rpx; color: $hm-muted; background: rgba(255, 255, 255, 0.32); }
+.chip { padding: 10rpx 20rpx; border: 1rpx solid $hm-rule; border-radius: 999rpx; font-size: 23rpx; color: $hm-muted; background: $hm-surface; }
 .chip.on { color: #fff; background: $hm-primary-strong; border-color: $hm-primary-strong; }
-.card { background: rgba(255, 255, 255, 0.38); border: 1rpx solid $hm-rule; border-radius: 10rpx; padding: 24rpx; margin-bottom: 18rpx; }
+.card { background: $hm-surface; border: 1rpx solid $hm-rule; border-radius: 10rpx; padding: 24rpx; margin-bottom: 18rpx; }
 .row { display: flex; justify-content: space-between; }
 .name { font-size: 29rpx; font-weight: 600; }
 .late { color: $hm-danger; font-size: 22rpx; }
@@ -142,7 +142,7 @@ onShow(load);
 .go { color: $hm-primary; }
 .hint { color: $hm-muted; text-align: center; padding: 40rpx 0; }
 .hint.error { color: $hm-danger; }
-.empty { background: rgba(255, 255, 255, 0.38); border: 1rpx solid $hm-rule; border-radius: 10rpx; padding: 60rpx 30rpx; text-align: center; }
+.empty { background: $hm-surface; border: 1rpx solid $hm-rule; border-radius: 10rpx; padding: 60rpx 30rpx; text-align: center; }
 .empty-title { display: block; font-size: 29rpx; font-weight: 600; }
 .empty-sub { display: block; color: $hm-muted; font-size: 24rpx; margin-top: 10rpx; }
 </style>

@@ -254,7 +254,7 @@ onShow(() => {
   flex-wrap: wrap;
   padding: 14rpx 18rpx;
   border-radius: $hm-radius;
-  background: rgba(251, 246, 234, 0.7);
+  background: $hm-surface;
   border: 1rpx solid $hm-border;
 }
 

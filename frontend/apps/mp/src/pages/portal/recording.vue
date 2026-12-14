@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, ref } from "vue";
 import { onLoad, onShow } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
@@ -241,11 +241,11 @@ onShow(async () => {
 .title { display: block; font-size: 34rpx; font-weight: 600; color: $hm-text; }
 .hint { color: $hm-muted; font-size: 23rpx; }
 .student { display: block; font-size: 26rpx; color: $hm-text; margin-bottom: 12rpx; }
-.picker { background: rgba(255, 255, 255, 0.5); border: 1rpx solid $hm-rule; border-radius: 10rpx; padding: 20rpx; font-size: 26rpx; margin-bottom: 12rpx; }
+.picker { background: $hm-surface; border: 1rpx solid $hm-rule; border-radius: 10rpx; padding: 20rpx; font-size: 26rpx; margin-bottom: 12rpx; }
 .toolbar { margin: 12rpx 0 20rpx; }
-.btn { height: 80rpx; line-height: 80rpx; border-radius: 12rpx; font-size: 27rpx; background: rgba(255, 255, 255, 0.5); color: $hm-text; margin-top: 12rpx; }
+.btn { height: 80rpx; line-height: 80rpx; border-radius: 12rpx; font-size: 27rpx; background: $hm-surface; color: $hm-text; margin-top: 12rpx; }
 .btn.primary { background: $hm-primary; color: #fff; }
-.card { background: rgba(255, 255, 255, 0.42); border: 1rpx solid $hm-rule; border-radius: 14rpx; padding: 22rpx; margin-bottom: 16rpx; }
+.card { background: $hm-surface; border: 1rpx solid $hm-rule; border-radius: 14rpx; padding: 22rpx; margin-bottom: 16rpx; }
 .row { display: flex; justify-content: space-between; gap: 12rpx; }
 .card-title { font-size: 28rpx; font-weight: 600; color: $hm-text; flex: 1; }
 .badge { font-size: 21rpx; padding: 4rpx 12rpx; border-radius: 999rpx; background: #fef3c7; color: #92400e; height: 34rpx; }
@@ -265,12 +265,12 @@ onShow(async () => {
 .fb-label { display: block; font-size: 21rpx; color: $hm-muted; }
 .fb-text { display: block; font-size: 24rpx; color: $hm-text; margin-top: 4rpx; }
 .fb-score { font-size: 22rpx; color: $hm-primary; }
-.empty { background: rgba(255, 255, 255, 0.4); border: 1rpx solid $hm-rule; border-radius: 14rpx; padding: 60rpx 30rpx; text-align: center; }
+.empty { background: $hm-surface; border: 1rpx solid $hm-rule; border-radius: 14rpx; padding: 60rpx 30rpx; text-align: center; }
 .empty-title { display: block; font-size: 28rpx; font-weight: 600; }
 .empty-sub { display: block; color: $hm-muted; font-size: 23rpx; margin-top: 8rpx; }
 .mask { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); display: flex; align-items: flex-end; z-index: 20; }
 .sheet { width: 100%; background: $hm-bg; border-radius: 24rpx 24rpx 0 0; padding: 26rpx 26rpx calc(30rpx + env(safe-area-inset-bottom)); box-sizing: border-box; }
 .sheet-title { display: block; font-size: 30rpx; font-weight: 600; margin-bottom: 12rpx; }
-.field { background: rgba(255, 255, 255, 0.55); border: 1rpx solid $hm-rule; border-radius: 10rpx; padding: 0 20rpx; height: 84rpx; line-height: 84rpx; font-size: 26rpx; margin-top: 14rpx; }
+.field { background: $hm-surface; border: 1rpx solid $hm-rule; border-radius: 10rpx; padding: 0 20rpx; height: 84rpx; line-height: 84rpx; font-size: 26rpx; margin-top: 14rpx; }
 .textarea { height: 160rpx; line-height: 1.6; padding: 18rpx 20rpx; }
 </style>

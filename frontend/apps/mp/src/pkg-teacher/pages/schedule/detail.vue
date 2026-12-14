@@ -386,7 +386,7 @@ onLoad(async (options) => {
   padding: 28rpx $hm-space 180rpx;
   box-sizing: border-box;
   background-color: $hm-paper;
-  background-image: linear-gradient(to bottom, rgba(34, 48, 42, 0.03) 1rpx, transparent 1rpx);
+  background-image: linear-gradient(to bottom, rgba(27, 42, 38, 0.03) 1rpx, transparent 1rpx);
   background-size: 100% 64rpx;
 }
 
@@ -400,7 +400,7 @@ onLoad(async (options) => {
 .hero {
   position: relative;
   padding: 26rpx 26rpx 24rpx;
-  background: rgba(255, 255, 255, 0.46);
+  background: $hm-surface;
   border: 1rpx solid $hm-rule;
   border-radius: 10rpx;
   overflow: hidden;
@@ -421,7 +421,7 @@ onLoad(async (options) => {
 .hero-course {
   font-size: 22rpx;
   letter-spacing: 2rpx;
-  color: rgba(34, 48, 42, 0.6);
+  color: rgba(27, 42, 38, 0.6);
 }
 
 .hero-course--unknown {
@@ -481,7 +481,7 @@ onLoad(async (options) => {
   display: block;
   margin-top: 8rpx;
   font-size: 22rpx;
-  color: rgba(34, 48, 42, 0.56);
+  color: rgba(27, 42, 38, 0.56);
 }
 
 .hero-foot {
@@ -498,7 +498,7 @@ onLoad(async (options) => {
 
 .hero-remain {
   font-size: 22rpx;
-  color: rgba(34, 48, 42, 0.5);
+  color: rgba(27, 42, 38, 0.5);
 }
 
 .hero-consume {
@@ -522,7 +522,7 @@ onLoad(async (options) => {
 .card {
   margin-top: 18rpx;
   padding: 24rpx;
-  background: rgba(255, 255, 255, 0.38);
+  background: $hm-surface;
   border: 1rpx solid $hm-rule;
   border-radius: 10rpx;
 }
@@ -547,20 +547,20 @@ onLoad(async (options) => {
 
 .card-sub {
   font-size: 20rpx;
-  color: rgba(34, 48, 42, 0.42);
+  color: rgba(27, 42, 38, 0.42);
 }
 
 .card-empty {
   margin-top: 16rpx;
   font-size: 22rpx;
-  color: rgba(34, 48, 42, 0.45);
+  color: rgba(27, 42, 38, 0.45);
 }
 
 .card-note {
   display: block;
   margin-top: 14rpx;
   font-size: 19rpx;
-  color: rgba(34, 48, 42, 0.4);
+  color: rgba(27, 42, 38, 0.4);
 }
 
 .attendance-grid {
@@ -577,7 +577,7 @@ onLoad(async (options) => {
   padding: 14rpx 0;
   border: 1rpx solid $hm-rule;
   border-radius: 6rpx;
-  background: rgba(255, 255, 255, 0.4);
+  background: $hm-surface;
 }
 
 .attendance-option--on {
@@ -598,7 +598,7 @@ onLoad(async (options) => {
 .attendance-hint {
   margin-top: 3rpx;
   font-size: 17rpx;
-  color: rgba(34, 48, 42, 0.42);
+  color: rgba(27, 42, 38, 0.42);
 }
 
 .extra-list {
@@ -619,7 +619,7 @@ onLoad(async (options) => {
 }
 
 .extra-meta {
-  color: rgba(34, 48, 42, 0.46);
+  color: rgba(27, 42, 38, 0.46);
 }
 
 .homework-row {
@@ -668,7 +668,7 @@ onLoad(async (options) => {
   border: 1rpx solid $hm-rule;
   border-radius: 999rpx;
   font-size: 22rpx;
-  color: rgba(34, 48, 42, 0.6);
+  color: rgba(27, 42, 38, 0.6);
 }
 
 .rating-chip--on {
@@ -685,7 +685,7 @@ onLoad(async (options) => {
   box-sizing: border-box;
   border: 1rpx solid $hm-rule;
   border-radius: 6rpx;
-  background: rgba(255, 255, 255, 0.5);
+  background: $hm-surface;
   font-size: 23rpx;
   line-height: 1.6;
   color: $hm-ink;
@@ -716,7 +716,7 @@ onLoad(async (options) => {
   height: 34rpx;
   line-height: 30rpx;
   border-radius: 50%;
-  background: rgba(34, 48, 42, 0.75);
+  background: rgba(27, 42, 38, 0.75);
   color: #fff;
   font-size: 22rpx;
   text-align: center;
@@ -731,7 +731,7 @@ onLoad(async (options) => {
   justify-content: center;
   border: 1rpx dashed $hm-rule;
   border-radius: 6rpx;
-  color: rgba(34, 48, 42, 0.45);
+  color: rgba(27, 42, 38, 0.45);
 }
 
 .photo-plus {
@@ -752,7 +752,7 @@ onLoad(async (options) => {
 
 .teacher-note-label {
   font-size: 21rpx;
-  color: rgba(34, 48, 42, 0.44);
+  color: rgba(27, 42, 38, 0.44);
 }
 
 .teacher-note-name {
@@ -768,7 +768,7 @@ onLoad(async (options) => {
   display: flex;
   gap: 14rpx;
   padding: 18rpx 24rpx calc(18rpx + env(safe-area-inset-bottom));
-  background: rgba(245, 239, 226, 0.96);
+  background: rgba(242, 245, 242, 0.96);
   border-top: 1rpx solid $hm-rule;
 }
 
@@ -786,7 +786,7 @@ onLoad(async (options) => {
 
 .save-btn {
   background: $hm-primary-strong;
-  color: #f7f3e8;
+  color: #f8faf9;
   border-radius: 6rpx;
 }
 
@@ -808,7 +808,7 @@ onLoad(async (options) => {
   padding: 28rpx 24rpx calc(28rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
   border-radius: 22rpx 22rpx 0 0;
-  background: $hm-paper;
+  background: $hm-surface;
 }
 
 .sheet-head {
@@ -832,7 +832,7 @@ onLoad(async (options) => {
   box-sizing: border-box;
   border: 1rpx solid $hm-rule;
   border-radius: 6rpx;
-  background: rgba(255, 255, 255, 0.55);
+  background: $hm-surface;
   font-size: 25rpx;
   line-height: 84rpx;
 }
@@ -848,7 +848,7 @@ onLoad(async (options) => {
   border: 1rpx solid $hm-rule;
   border-radius: 999rpx;
   font-size: 22rpx;
-  color: rgba(34, 48, 42, 0.6);
+  color: rgba(27, 42, 38, 0.6);
 }
 
 .small-chip--on {

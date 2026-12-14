@@ -259,7 +259,7 @@ onLoad((options) => {
 <style lang="scss">
 @import "@/styles/tokens.scss";
 .page { min-height: 100vh; background: $hm-bg; padding: 24rpx 24rpx 60rpx; }
-.card { background: rgba(255, 255, 255, 0.38); border: 1rpx solid $hm-rule; border-radius: 10rpx; padding: 26rpx; margin-bottom: 20rpx; }
+.card { background: $hm-surface; border: 1rpx solid $hm-rule; border-radius: 10rpx; padding: 26rpx; margin-bottom: 20rpx; }
 .row { display: flex; justify-content: space-between; gap: 14rpx; }
 .title { font-size: 32rpx; font-weight: 700; flex: 1; }
 .badge { font-size: 22rpx; padding: 4rpx 14rpx; border-radius: 999rpx; background: #f1f5f9; color: $hm-muted; }
@@ -291,7 +291,7 @@ onLoad((options) => {
 .hint.error { color: $hm-danger; }
 .section-head { display: flex; align-items: baseline; justify-content: space-between; }
 .diff-toggle { font-size: 22rpx; color: $hm-primary-strong; }
-.diff { margin-bottom: 20rpx; padding: 16rpx; border: 1rpx solid $hm-rule; border-radius: 12rpx; background: rgba(255, 255, 255, 0.5); }
+.diff { margin-bottom: 20rpx; padding: 16rpx; border: 1rpx solid $hm-rule; border-radius: 12rpx; background: $hm-surface; }
 .diff-legend { display: flex; gap: 18rpx; margin-bottom: 10rpx; font-size: 20rpx; }
 .diff-legend-item.del { color: #991b1b; }
 .diff-legend-item.add { color: #115e59; }

@@ -532,7 +532,7 @@ async function submit(): Promise<void> {
             <view
               class="overview-bar"
               :class="{ 'overview-bar--active': day.weekday === selectedDay }"
-              :style="{ height: `${Math.min(88, day.count * 22 + 8)}rpx` }"
+              :style="{ height: day.count ? `${Math.min(88, day.count * 22 + 8)}rpx` : '0rpx' }"
             />
           </view>
           <text class="overview-count">{{ day.count }}</text>
@@ -674,7 +674,7 @@ async function submit(): Promise<void> {
   padding: 36rpx $hm-space calc(56rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
   background-color: $hm-paper;
-  background-image: linear-gradient(to bottom, rgba(34, 48, 42, 0.03) 1rpx, transparent 1rpx);
+  background-image: linear-gradient(to bottom, rgba(27, 42, 38, 0.03) 1rpx, transparent 1rpx);
   background-size: 100% 64rpx;
 }
 
@@ -708,7 +708,7 @@ async function submit(): Promise<void> {
 .subtitle {
   margin-top: 10rpx;
   font-size: 22rpx;
-  color: rgba(34, 48, 42, 0.55);
+  color: rgba(27, 42, 38, 0.55);
 }
 
 .add-btn {
@@ -761,7 +761,7 @@ async function submit(): Promise<void> {
 .week-range {
   font-size: 23rpx;
   letter-spacing: 2rpx;
-  color: rgba(34, 48, 42, 0.68);
+  color: rgba(27, 42, 38, 0.68);
 }
 
 .week-days {
@@ -784,7 +784,7 @@ async function submit(): Promise<void> {
 
 .day--active .day-label,
 .day--active .day-date {
-  color: #f7f3e8;
+  color: #f8faf9;
 }
 
 .day--today .day-label {
@@ -792,7 +792,7 @@ async function submit(): Promise<void> {
 }
 
 .day--today.day--active .day-label {
-  color: #f7f3e8;
+  color: #f8faf9;
 }
 
 .day-label {
@@ -836,8 +836,8 @@ async function submit(): Promise<void> {
   padding: 10rpx 18rpx;
   border: 1rpx solid $hm-rule;
   border-radius: 999rpx;
-  background: rgba(255, 255, 255, 0.42);
-  color: rgba(34, 48, 42, 0.64);
+  background: $hm-surface;
+  color: rgba(27, 42, 38, 0.64);
   font-size: 22rpx;
 }
 
@@ -850,7 +850,7 @@ async function submit(): Promise<void> {
 .chip-count {
   margin-left: 8rpx;
   font-size: 19rpx;
-  color: rgba(34, 48, 42, 0.42);
+  color: rgba(27, 42, 38, 0.42);
 }
 
 .teacher-chip--on .chip-count {
@@ -874,7 +874,7 @@ async function submit(): Promise<void> {
 
 .section-hint {
   font-size: 21rpx;
-  color: rgba(34, 48, 42, 0.45);
+  color: rgba(27, 42, 38, 0.45);
 }
 
 .lesson-list {
@@ -887,13 +887,13 @@ async function submit(): Promise<void> {
   display: flex;
   align-items: stretch;
   padding: 20rpx 20rpx 20rpx 0;
-  background: rgba(255, 255, 255, 0.44);
+  background: $hm-surface;
   border: 1rpx solid $hm-rule;
   border-radius: 8rpx;
 }
 
 .lesson--pressed {
-  background: rgba(255, 255, 255, 0.7);
+  background: $hm-surface;
 }
 
 .lesson-time {
@@ -915,7 +915,7 @@ async function submit(): Promise<void> {
 .time-end {
   margin-top: 2rpx;
   font-size: 20rpx;
-  color: rgba(34, 48, 42, 0.46);
+  color: rgba(27, 42, 38, 0.46);
 }
 
 .lesson-rule {
@@ -948,14 +948,14 @@ async function submit(): Promise<void> {
   border: 1rpx solid $hm-rule;
   border-radius: 4rpx;
   font-size: 19rpx;
-  color: rgba(34, 48, 42, 0.6);
+  color: rgba(27, 42, 38, 0.6);
 }
 
 .lesson-meta {
   display: block;
   margin-top: 8rpx;
   font-size: 21rpx;
-  color: rgba(34, 48, 42, 0.5);
+  color: rgba(27, 42, 38, 0.5);
 }
 
 .lesson-foot {
@@ -981,8 +981,8 @@ async function submit(): Promise<void> {
 }
 
 .mode-tag--one {
-  border-color: rgba(34, 48, 42, 0.18);
-  color: rgba(34, 48, 42, 0.55);
+  border-color: rgba(27, 42, 38, 0.18);
+  color: rgba(27, 42, 38, 0.55);
 }
 
 .group-hint {
@@ -996,9 +996,9 @@ async function submit(): Promise<void> {
 
 .group-list {
   margin: 0 2rpx;
-  border: 1rpx solid rgba(34, 48, 42, 0.1);
+  border: 1rpx solid rgba(27, 42, 38, 0.1);
   border-top: 0;
-  background: rgba(255, 255, 255, 0.5);
+  background: $hm-surface;
 }
 
 .group-row {
@@ -1007,7 +1007,7 @@ async function submit(): Promise<void> {
   justify-content: space-between;
   min-height: 72rpx;
   padding: 14rpx 22rpx;
-  border-top: 1rpx solid rgba(34, 48, 42, 0.08);
+  border-top: 1rpx solid rgba(27, 42, 38, 0.08);
 }
 
 .group-row--pressed {
@@ -1028,7 +1028,7 @@ async function submit(): Promise<void> {
 
 .group-grade {
   font-size: 20rpx;
-  color: rgba(34, 48, 42, 0.45);
+  color: rgba(27, 42, 38, 0.45);
 }
 
 .mode-pick {
@@ -1054,10 +1054,10 @@ async function submit(): Promise<void> {
   justify-content: center;
   min-height: 64rpx;
   padding: 0 28rpx;
-  border: 1rpx solid rgba(34, 48, 42, 0.18);
+  border: 1rpx solid rgba(27, 42, 38, 0.18);
   border-radius: 999rpx;
   font-size: 22rpx;
-  color: rgba(34, 48, 42, 0.6);
+  color: rgba(27, 42, 38, 0.6);
 }
 
 .mode-chip.on {
@@ -1071,7 +1071,7 @@ async function submit(): Promise<void> {
   margin-top: 10rpx;
   font-size: 20rpx;
   line-height: 1.5;
-  color: rgba(34, 48, 42, 0.45);
+  color: rgba(27, 42, 38, 0.45);
 }
 
 .class-hint {
@@ -1089,7 +1089,7 @@ async function submit(): Promise<void> {
   display: flex;
   align-items: center;
   font-size: 20rpx;
-  color: rgba(34, 48, 42, 0.52);
+  color: rgba(27, 42, 38, 0.52);
 }
 
 .status-dot {
@@ -1114,7 +1114,7 @@ async function submit(): Promise<void> {
 
 .remain {
   font-size: 20rpx;
-  color: rgba(34, 48, 42, 0.46);
+  color: rgba(27, 42, 38, 0.46);
 }
 
 .empty {
@@ -1129,7 +1129,7 @@ async function submit(): Promise<void> {
 .empty-mark {
   font-family: $hm-serif;
   font-size: 40rpx;
-  color: rgba(34, 48, 42, 0.3);
+  color: rgba(27, 42, 38, 0.3);
 }
 
 .empty-title {
@@ -1141,7 +1141,7 @@ async function submit(): Promise<void> {
 .empty-sub {
   margin-top: 6rpx;
   font-size: 21rpx;
-  color: rgba(34, 48, 42, 0.45);
+  color: rgba(27, 42, 38, 0.45);
 }
 
 .week-overview {
@@ -1190,7 +1190,7 @@ async function submit(): Promise<void> {
 
 .overview-label {
   font-size: 18rpx;
-  color: rgba(34, 48, 42, 0.45);
+  color: rgba(27, 42, 38, 0.45);
 }
 
 .mask {
@@ -1209,7 +1209,7 @@ async function submit(): Promise<void> {
   padding: 30rpx 24rpx calc(30rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
   border-radius: 24rpx 24rpx 0 0;
-  background: $hm-paper;
+  background: $hm-surface;
 }
 
 .sheet-head {
@@ -1242,7 +1242,7 @@ async function submit(): Promise<void> {
   padding: 8rpx 16rpx;
   border-radius: 999rpx;
   border: 1rpx solid $hm-rule;
-  background: rgba(255, 255, 255, 0.55);
+  background: $hm-surface;
   font-size: 21rpx;
   color: $hm-muted;
 }
@@ -1262,7 +1262,7 @@ async function submit(): Promise<void> {
   box-sizing: border-box;
   border: 1rpx solid $hm-rule;
   border-radius: 6rpx;
-  background: rgba(255, 255, 255, 0.55);
+  background: $hm-surface;
   font-size: 26rpx;
   line-height: 84rpx;
   color: $hm-ink;
@@ -1300,7 +1300,7 @@ async function submit(): Promise<void> {
 
 .primary {
   background: $hm-primary-strong;
-  color: #f7f3e8;
+  color: #f8faf9;
 }
 
 .filter-bar {
@@ -1308,7 +1308,7 @@ async function submit(): Promise<void> {
   padding: 14rpx 16rpx 10rpx;
   border: 1rpx solid $hm-rule;
   border-radius: 8rpx;
-  background: rgba(255, 255, 255, 0.34);
+  background: $hm-surface;
 }
 
 .filter-line {
@@ -1347,7 +1347,7 @@ async function submit(): Promise<void> {
   border: 1rpx solid transparent;
   border-radius: 999rpx;
   font-size: 21rpx;
-  color: rgba(34, 48, 42, 0.58);
+  color: rgba(27, 42, 38, 0.58);
 }
 
 .filter-chip.on {
@@ -1388,7 +1388,7 @@ async function submit(): Promise<void> {
   margin-bottom: 18rpx;
   font-size: 21rpx;
   line-height: 1.6;
-  color: rgba(34, 48, 42, 0.55);
+  color: rgba(27, 42, 38, 0.55);
 }
 
 .type-add {
@@ -1404,7 +1404,7 @@ async function submit(): Promise<void> {
   box-sizing: border-box;
   border: 1rpx solid $hm-rule;
   border-radius: 6rpx;
-  background: rgba(255, 255, 255, 0.6);
+  background: $hm-surface;
   font-size: 25rpx;
   color: $hm-ink;
 }
@@ -1416,7 +1416,7 @@ async function submit(): Promise<void> {
   padding: 0;
   border-radius: 6rpx;
   background: $hm-primary-strong;
-  color: #f7f3e8;
+  color: #f8faf9;
   font-size: 24rpx;
 }
 
@@ -1437,7 +1437,7 @@ async function submit(): Promise<void> {
 .type-empty-sub {
   margin-top: 6rpx;
   font-size: 21rpx;
-  color: rgba(34, 48, 42, 0.45);
+  color: rgba(27, 42, 38, 0.45);
 }
 
 .type-list {
@@ -1465,15 +1465,15 @@ async function submit(): Promise<void> {
 .type-sub {
   margin-top: 4rpx;
   font-size: 19rpx;
-  color: rgba(34, 48, 42, 0.4);
+  color: rgba(27, 42, 38, 0.4);
 }
 
 .type-mode {
   margin-right: 10rpx;
   padding: 1rpx 8rpx;
-  border: 1rpx solid rgba(34, 48, 42, 0.16);
+  border: 1rpx solid rgba(27, 42, 38, 0.16);
   border-radius: 4rpx;
-  color: rgba(34, 48, 42, 0.55);
+  color: rgba(27, 42, 38, 0.55);
 }
 
 .type-mode--class {

@@ -577,7 +577,7 @@ function goNotices(): void {
   border-radius: 999rpx;
   font-size: 26rpx;
   color: $hm-muted;
-  background: rgba(255, 255, 255, 0.5);
+  background: $hm-surface;
   border: 1rpx solid $hm-border;
 }
 

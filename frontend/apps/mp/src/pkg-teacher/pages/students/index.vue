@@ -718,7 +718,7 @@ async function batchDeleteStudents(): Promise<void> {
   padding: 30rpx $hm-space calc(30rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
   border-radius: 28rpx 28rpx 0 0;
-  background: $hm-paper;
+  background: $hm-surface;
 }
 
 .sheet-title {
@@ -738,7 +738,7 @@ async function batchDeleteStudents(): Promise<void> {
   box-sizing: border-box;
   border-radius: 10rpx;
   border: 1rpx solid $hm-rule;
-  background: rgba(255, 255, 255, 0.55);
+  background: $hm-surface;
   color: $hm-ink;
   font-size: 28rpx;
 }
@@ -765,12 +765,12 @@ async function batchDeleteStudents(): Promise<void> {
   box-sizing: border-box;
   border-radius: 10rpx;
   border: 1rpx solid $hm-rule;
-  background: rgba(255, 255, 255, 0.55);
+  background: $hm-surface;
 }
 
 .field-label {
   font-size: 28rpx;
-  color: rgba(34, 48, 42, 0.55);
+  color: rgba(27, 42, 38, 0.55);
 }
 
 .picker {
@@ -789,13 +789,13 @@ async function batchDeleteStudents(): Promise<void> {
   border-radius: 999rpx;
   border: 1rpx solid $hm-rule;
   font-size: 24rpx;
-  color: rgba(34, 48, 42, 0.7);
+  color: rgba(27, 42, 38, 0.7);
 }
 
 .course-chip.on {
   border-color: $hm-primary-strong;
   background: $hm-primary-strong;
-  color: #f7f3e8;
+  color: #f8faf9;
 }
 
 .primary,
@@ -809,7 +809,7 @@ async function batchDeleteStudents(): Promise<void> {
 
 .primary {
   background: $hm-primary-strong;
-  color: #f7f3e8;
+  color: #f8faf9;
 }
 
 .ghost {

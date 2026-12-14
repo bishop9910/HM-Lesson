@@ -686,7 +686,7 @@ onLoad((options) => {
   overflow-y: auto;
   padding: 28rpx 28rpx calc(28rpx + env(safe-area-inset-bottom));
   border-radius: 24rpx 24rpx 0 0;
-  background: $hm-paper;
+  background: $hm-surface;
 }
 .sheet-head {
   display: flex;

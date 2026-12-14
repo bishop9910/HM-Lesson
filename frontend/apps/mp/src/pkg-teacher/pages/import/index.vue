@@ -223,6 +223,7 @@ async function rollback(): Promise<void> {
 </script>
 
 <style scoped lang="scss">
+@import "@/styles/tokens.scss";
 .page {
   min-height: 100vh;
   padding: 32rpx 32rpx calc(48rpx + env(safe-area-inset-bottom));
@@ -248,8 +249,8 @@ async function rollback(): Promise<void> {
   margin-bottom: 24rpx;
   padding: 32rpx;
   border-radius: 10rpx;
-  background: rgba(255, 255, 255, 0.38);
-  border: 1rpx solid #d9cab0;
+  background: $hm-surface;
+  border: 1rpx solid #dfe7e1;
 }
 .btn {
   width: 100%;

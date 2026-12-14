@@ -453,7 +453,7 @@ onShow(load);
 .mini-stu { display: block; font-size: 23rpx; color: $hm-primary-strong; margin-top: 6rpx; }
 .mini-empty { display: block; font-size: 22rpx; color: $hm-muted; margin-top: 6rpx; }
 .mask { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); display: flex; align-items: flex-end; z-index: 30; }
-.sheet { width: 100%; background: $hm-paper; border-radius: 28rpx 28rpx 0 0; padding: 30rpx 24rpx calc(30rpx + env(safe-area-inset-bottom)); box-sizing: border-box; }
+.sheet { width: 100%; background: $hm-surface; border-radius: 28rpx 28rpx 0 0; padding: 30rpx 24rpx calc(30rpx + env(safe-area-inset-bottom)); box-sizing: border-box; }
 .sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20rpx; }
 .sheet-title { font-family: $hm-serif; font-size: 30rpx; font-weight: 700; color: $hm-ink; }
 .detail-row { display: flex; gap: 20rpx; padding: 12rpx 0; font-size: 26rpx; border-bottom: 1rpx solid $hm-rule; }

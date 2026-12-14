@@ -407,7 +407,7 @@ onShow(() => {
   padding: 20rpx;
   box-sizing: border-box;
   border-radius: 12rpx;
-  background: $hm-paper;
+  background: $hm-surface;
   font-size: 24rpx;
   font-family: $hm-serif;
 }

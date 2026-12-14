@@ -206,7 +206,7 @@ function reset(): void {
   font-size: 56rpx;
   letter-spacing: 16rpx;
   color: $hm-ink;
-  background: $hm-paper;
+  background: $hm-surface;
   border: 1rpx solid $hm-border;
   border-radius: 16rpx;
 }

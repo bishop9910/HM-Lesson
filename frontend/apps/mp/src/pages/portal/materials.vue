@@ -194,7 +194,7 @@ onShow(load);
   margin-bottom: 16rpx;
   border-radius: $hm-radius;
   border: 1rpx solid $hm-rule;
-  background: rgba(255, 255, 255, 0.55);
+  background: $hm-surface;
 }
 
 .card-head {

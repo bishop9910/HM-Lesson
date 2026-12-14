@@ -994,7 +994,7 @@ async function deleteStudent(): Promise<void> {
   padding: 30rpx $hm-space calc(30rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
   border-radius: 28rpx 28rpx 0 0;
-  background: $hm-paper;
+  background: $hm-surface;
 }
 
 .sheet-title {
@@ -1014,7 +1014,7 @@ async function deleteStudent(): Promise<void> {
   box-sizing: border-box;
   border-radius: 10rpx;
   border: 1rpx solid $hm-rule;
-  background: rgba(255, 255, 255, 0.55);
+  background: $hm-surface;
   color: $hm-ink;
   font-size: 28rpx;
 }
@@ -1042,12 +1042,12 @@ async function deleteStudent(): Promise<void> {
   box-sizing: border-box;
   border-radius: 10rpx;
   border: 1rpx solid $hm-rule;
-  background: rgba(255, 255, 255, 0.55);
+  background: $hm-surface;
   font-size: 28rpx;
 }
 
 .field-label {
-  color: rgba(34, 48, 42, 0.55);
+  color: rgba(27, 42, 38, 0.55);
 }
 
 .picker {
@@ -1065,13 +1065,13 @@ async function deleteStudent(): Promise<void> {
   border-radius: 999rpx;
   border: 1rpx solid $hm-rule;
   font-size: 24rpx;
-  color: rgba(34, 48, 42, 0.7);
+  color: rgba(27, 42, 38, 0.7);
 }
 
 .course-chip.on {
   border-color: $hm-primary-strong;
   background: $hm-primary-strong;
-  color: #f7f3e8;
+  color: #f8faf9;
 }
 
 .primary {
@@ -1081,7 +1081,7 @@ async function deleteStudent(): Promise<void> {
   border-radius: 10rpx;
   font-size: 28rpx;
   background: $hm-primary-strong;
-  color: #f7f3e8;
+  color: #f8faf9;
 }
 
 .danger {
@@ -1100,7 +1100,7 @@ async function deleteStudent(): Promise<void> {
   color: #b91c1c;
 }
 
-.hero-tags { display: flex; gap: 10rpx; margin-top: 10rpx; }.hero-tag { padding: 4rpx 14rpx; border-radius: 999rpx; font-size: 21rpx; background: rgba(255, 255, 255, 0.16); color: #ccfbf1; }
+.hero-tags { display: flex; gap: 10rpx; margin-top: 10rpx; }.hero-tag { padding: 4rpx 14rpx; border-radius: 999rpx; font-size: 21rpx; background: $hm-surface; color: #ccfbf1; }
 .tabs { display: flex; gap: 8rpx; margin: 8rpx 0 18rpx; border-bottom: 1rpx solid $hm-rule; }
 .tab { padding: 12rpx 24rpx; font-size: 25rpx; color: $hm-muted; border-bottom: 3rpx solid transparent; }
 .tab.on { color: $hm-primary-strong; border-bottom-color: $hm-primary; font-weight: 600; }

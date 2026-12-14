@@ -194,7 +194,7 @@ onShow(() => {
   color: $hm-muted;
   font-size: 25rpx;
   line-height: 1.7;
-  background: $hm-paper;
+  background: $hm-surface;
   border: 1rpx solid $hm-rule;
   border-radius: 20rpx;
 }
@@ -212,7 +212,7 @@ onShow(() => {
   flex-direction: column;
   gap: 8rpx;
   padding: 24rpx;
-  background: $hm-paper;
+  background: $hm-surface;
   border: 1rpx solid $hm-rule;
   border-radius: 18rpx;
 }

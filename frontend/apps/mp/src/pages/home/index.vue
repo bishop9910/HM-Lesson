@@ -179,12 +179,6 @@ function goTeacher(): void {
 .paper {
   min-height: 100vh;
   background-color: $hm-paper;
-  background-image: linear-gradient(
-    to bottom,
-    rgba(34, 48, 42, 0.035) 1rpx,
-    transparent 1rpx
-  );
-  background-size: 100% 64rpx;
 }
 
 .topbar {
@@ -235,7 +229,7 @@ function goTeacher(): void {
   max-width: 620rpx;
   font-size: 26rpx;
   line-height: 1.6;
-  color: rgba(34, 48, 42, 0.66);
+  color: rgba(27, 42, 38, 0.66);
 }
 
 .ledger {
@@ -263,7 +257,7 @@ function goTeacher(): void {
 .ledger-label {
   margin-top: 4rpx;
   font-size: 22rpx;
-  color: rgba(34, 48, 42, 0.55);
+  color: rgba(27, 42, 38, 0.55);
 }
 
 .parent-slip {
@@ -272,7 +266,7 @@ function goTeacher(): void {
   margin-top: 28rpx;
   padding: 24rpx 26rpx;
   border-left: 6rpx solid $hm-accent;
-  background: rgba(255, 255, 255, 0.5);
+  background: $hm-surface;
 }
 
 .slip-title {
@@ -285,7 +279,7 @@ function goTeacher(): void {
   margin-top: 8rpx;
   font-size: 24rpx;
   line-height: 1.6;
-  color: rgba(34, 48, 42, 0.62);
+  color: rgba(27, 42, 38, 0.62);
 }
 
 .stack {
@@ -362,11 +356,11 @@ function goTeacher(): void {
   display: block;
   margin-top: 6rpx;
   font-size: 23rpx;
-  color: rgba(34, 48, 42, 0.58);
+  color: rgba(27, 42, 38, 0.58);
 }
 
 .row--ink .row-title {
-  color: #f7f3e8;
+  color: #f8faf9;
 }
 
 .row--ink .row-note {
@@ -387,7 +381,7 @@ function goTeacher(): void {
 }
 
 .row--ink .chev {
-  color: #f7f3e8;
+  color: #f8faf9;
 }
 
 .row--line .chev {
@@ -408,6 +402,6 @@ function goTeacher(): void {
   display: block;
   margin-top: 24rpx;
   font-size: 22rpx;
-  color: rgba(34, 48, 42, 0.45);
+  color: rgba(27, 42, 38, 0.45);
 }
 </style>

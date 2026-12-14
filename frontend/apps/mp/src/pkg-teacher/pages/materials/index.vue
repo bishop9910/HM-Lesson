@@ -476,7 +476,7 @@ onShow(() => {
   margin-bottom: 16rpx;
   border-radius: $hm-radius;
   border: 1rpx solid $hm-rule;
-  background: rgba(255, 255, 255, 0.55);
+  background: $hm-surface;
 }
 
 .card-head {
@@ -504,7 +504,7 @@ onShow(() => {
   }
 
   &.archived {
-    background: rgba(34, 48, 42, 0.1);
+    background: rgba(27, 42, 38, 0.1);
     color: $hm-muted;
   }
 }

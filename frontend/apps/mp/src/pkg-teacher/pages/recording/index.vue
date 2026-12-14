@@ -256,9 +256,9 @@ onShow(() => {
 .filter-chips { display: flex; flex-wrap: wrap; margin-bottom: 14rpx; }
 .student-chips { display: flex; white-space: nowrap; margin-bottom: 16rpx; }
 .student-chips .fchip { flex: none; }
-.fchip { margin: 0 10rpx 10rpx 0; padding: 8rpx 18rpx; border-radius: 999rpx; border: 1rpx solid $hm-rule; background: $hm-paper; font-size: 22rpx; color: $hm-muted; }
+.fchip { margin: 0 10rpx 10rpx 0; padding: 8rpx 18rpx; border-radius: 999rpx; border: 1rpx solid $hm-rule; background: $hm-surface; font-size: 22rpx; color: $hm-muted; }
 .fchip.on { background: $hm-primary-strong; border-color: $hm-primary-strong; color: #fff; }
-.card { background: rgba(255, 255, 255, 0.45); border: 1rpx solid $hm-rule; border-radius: 14rpx; padding: 22rpx; margin-bottom: 16rpx; }
+.card { background: $hm-surface; border: 1rpx solid $hm-rule; border-radius: 14rpx; padding: 22rpx; margin-bottom: 16rpx; }
 .row { display: flex; justify-content: space-between; gap: 12rpx; }
 .card-title { flex: 1; font-size: 27rpx; font-weight: 600; color: $hm-text; }
 .badge { font-size: 21rpx; padding: 3rpx 12rpx; border-radius: 999rpx; background: #fef3c7; color: #92400e; height: 34rpx; }
@@ -275,11 +275,11 @@ onShow(() => {
 .mask { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); display: flex; align-items: flex-end; z-index: 20; }
 .sheet { width: 100%; background: $hm-bg; border-radius: 24rpx 24rpx 0 0; padding: 26rpx 26rpx calc(30rpx + env(safe-area-inset-bottom)); box-sizing: border-box; }
 .sheet-title { display: block; font-size: 29rpx; font-weight: 600; margin-bottom: 8rpx; }
-.textarea { width: 100%; height: 200rpx; padding: 18rpx 20rpx; box-sizing: border-box; line-height: 1.6; font-size: 26rpx; background: rgba(255, 255, 255, 0.55); border: 1rpx solid $hm-rule; border-radius: 10rpx; margin-top: 14rpx; }
-.field { background: rgba(255, 255, 255, 0.55); border: 1rpx solid $hm-rule; border-radius: 10rpx; padding: 0 20rpx; height: 84rpx; line-height: 84rpx; font-size: 26rpx; margin-top: 14rpx; }
+.textarea { width: 100%; height: 200rpx; padding: 18rpx 20rpx; box-sizing: border-box; line-height: 1.6; font-size: 26rpx; background: $hm-surface; border: 1rpx solid $hm-rule; border-radius: 10rpx; margin-top: 14rpx; }
+.field { background: $hm-surface; border: 1rpx solid $hm-rule; border-radius: 10rpx; padding: 0 20rpx; height: 84rpx; line-height: 84rpx; font-size: 26rpx; margin-top: 14rpx; }
 .status-row { display: flex; gap: 14rpx; margin-top: 16rpx; }
 .status-btn { flex: 1; text-align: center; padding: 16rpx; border-radius: 10rpx; font-size: 25rpx; border: 1rpx solid $hm-rule; color: $hm-muted; }
 .status-btn.on { background: $hm-primary; border-color: $hm-primary; color: #fff; }
-.primary { height: 84rpx; line-height: 84rpx; border-radius: 10rpx; margin-top: 18rpx; background: $hm-primary-strong; color: #f7f3e8; font-size: 27rpx; }
+.primary { height: 84rpx; line-height: 84rpx; border-radius: 10rpx; margin-top: 18rpx; background: $hm-primary-strong; color: #f8faf9; font-size: 27rpx; }
 .ghost { height: 80rpx; line-height: 80rpx; border-radius: 10rpx; margin-top: 12rpx; background: transparent; color: $hm-muted; font-size: 26rpx; }
 </style>
