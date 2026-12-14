@@ -83,6 +83,17 @@ const lessonKindLabel: Record<string, string> = {
 };
 
 const phone = computed(() => home.value?.guardian.phone ?? "");
+const guardianName = computed(() =>
+  selectedStudent.value ? `${selectedStudent.value.name}家长` : "家长",
+);
+const greeting = computed(() => {
+  const hour = new Date().getHours();
+  if (hour < 6) return "夜深了";
+  if (hour < 11) return "早上好";
+  if (hour < 14) return "中午好";
+  if (hour < 18) return "下午好";
+  return "晚上好";
+});
 
 async function load(): Promise<void> {
   const token = uni.getStorageSync("hm_guardian_token") as string;
@@ -226,10 +237,6 @@ function logout(): void {
   uni.reLaunch({ url: "/pages/home/index" });
 }
 
-function goHome(): void {
-  uni.reLaunch({ url: "/pages/home/index" });
-}
-
 function openStudent(id: string): void {
   uni.navigateTo({ url: `/pages/portal/student?id=${encodeURIComponent(id)}` });
 }
@@ -309,10 +316,6 @@ function goMaterials(): void {
   uni.navigateTo({ url: "/pages/portal/materials" });
 }
 
-function goRecording(): void {
-  uni.navigateTo({ url: withStudent("/pages/portal/recording") });
-}
-
 function goAddStudent(): void {
   uni.navigateTo({ url: "/pages/portal/add-student" });
 }
@@ -328,129 +331,131 @@ function goNotices(): void {
 
 <template>
   <view class="page">
-    <view class="top">
-      <view>
-        <text class="hello">家长您好</text>
-        <text class="phone">{{ phone }}</text>
+    <view class="hero">
+      <view class="hero-top">
+        <text class="hero-brand">鹤鸣作业本</text>
+        <text class="hero-exit" @click="logout">退出</text>
       </view>
-      <text class="link" @click="logout">退出</text>
-    </view>
-
-    <view class="account">
-      <text class="account-text">账号 {{ phone }}</text>
-      <text class="account-link" @click="goPassword">修改密码</text>
+      <text class="hero-greet">{{ greeting }}，{{ guardianName }}</text>
+      <text v-if="selectedStudent" class="hero-sub">
+        {{ selectedStudent.name }} · {{ gradeLabel(selectedStudent.grade) }}<text v-if="weekLessons"> · 本周 {{ weekLessons }} 节课</text>
+      </text>
+      <text v-else class="hero-sub">绑定孩子后，这里会显示他的作业与课时</text>
+      <view v-if="home && home.students.length > 1" class="switch">
+        <view
+          v-for="student in home.students"
+          :key="student.id"
+          class="switch-chip"
+          :class="{ on: student.id === selectedStudentId }"
+          @tap="selectStudent(student.id)"
+        >
+          {{ student.name }}
+        </view>
+      </view>
     </view>
 
     <view v-if="errorText" class="error">{{ errorText }}</view>
     <view v-else-if="loading && !home" class="hint">正在加载…</view>
 
     <template v-if="home">
-      <view class="children">
-        <view class="children-head">
-          <text class="children-title">我的孩子</text>
-          <text class="add-link" @tap="goAddStudent">＋ 添加学员</text>
-        </view>
-        <view v-if="home.students.length" class="child-chips">
-          <view
-            v-for="student in home.students"
-            :key="student.id"
-            class="child-chip"
-            :class="{ on: student.id === selectedStudentId }"
-            @tap="selectStudent(student.id)"
-          >
-            {{ student.name }}
-          </view>
-        </view>
-        <text v-else class="children-empty">还没有关联学员，点「添加学员」输入老师给的 6 位绑定码。</text>
-        <view v-if="selectedStudent" class="child-card" @tap="openStudent(selectedStudent.id)">
-          <view class="child-main">
-            <text class="child-name">{{ selectedStudent.name }}</text>
-            <text class="child-meta">
-              {{ gradeLabel(selectedStudent.grade) }} · {{ selectedStudent.school || "未填学校" }}
-            </text>
-          </view>
-          <text class="child-more">学习档案 ›</text>
-        </view>
-      </view>
-
-      <view class="section-head">
-        <text class="section-title">本周概览</text>
-        <text class="section-hint">点数字看明细</text>
-      </view>
-      <view class="stats">
-        <view class="stat" @click="goTasks">
-          <text class="stat-value">{{ home.pending_tasks }}</text>
-          <text class="stat-label">待交作业</text>
-        </view>
-        <view class="stat" @click="goNotices">
-          <text class="stat-value" :class="{ warn: home.pending_receipts > 0 }">{{ home.pending_receipts }}</text>
-          <text class="stat-label">待确认回执</text>
-        </view>
-        <view class="stat" @click="selectedStudentId && openStudent(selectedStudentId)">
-          <text class="stat-value" :class="{ warn: home.balance_hours <= 2 }">{{ home.balance_hours }}</text>
-          <text class="stat-label">剩余课时</text>
-        </view>
-        <view class="stat" @click="goBooking">
-          <text class="stat-value">{{ weekLessons }}</text>
-          <text class="stat-label">本周课程</text>
-        </view>
-        <view class="stat" @click="goMaterials">
-          <text class="stat-value">{{ home.materials_count }}</text>
-          <text class="stat-label">可看资料</text>
-        </view>
-      </view>
-
-      <view v-if="reminderAvailable" class="reminder">
-        <view class="reminder-text">
-          <text class="reminder-title">作业提醒</text>
-          <text class="reminder-hint">{{
-            reminderRemaining > 0
-              ? `已开启 ${reminderRemaining} 次微信提醒`
-              : "开启后作业发布、批改会收到微信服务通知"
-          }}</text>
-        </view>
-        <button class="reminder-btn" :disabled="subscribing" :loading="subscribing" @click="enableReminders">
-          {{ reminderRemaining > 0 ? "再开一次" : "开启提醒" }}
-        </button>
-      </view>
-
-      <view v-if="recentLessons.length" class="recent">
-        <view class="recent-head">
-          <text class="recent-title">最近消课</text>
-          <text class="recent-more" @tap="selectedStudentId && openStudent(selectedStudentId)">全部记录</text>
-        </view>
-        <view v-for="item in recentLessons" :key="item.id" class="recent-row">
-          <view class="recent-main">
-            <text class="recent-name">{{ lessonKindLabel[item.kind] || item.kind }}{{ item.note ? ` · ${item.note}` : "" }}</text>
-            <text class="recent-sub">{{ item.created_at.slice(0, 10) }} · 余额 {{ item.balance_after }}</text>
-          </view>
-          <text class="recent-delta">{{ item.delta_hours > 0 ? "+" : "" }}{{ item.delta_hours }}</text>
-        </view>
-      </view>
-
       <view v-if="!home.students.length" class="empty">
-        <text class="empty-title">还没有关联学员</text>
-        <text class="empty-hint">点「添加学员」，输入老师给的绑定码即可加入。</text>
+        <text class="empty-title">还没有绑定孩子</text>
+        <text class="empty-hint">输入老师给的 6 位绑定码，就能看到作业、课时和课表。</text>
         <button class="empty-btn" @tap="goAddStudent">添加学员</button>
       </view>
 
-      <view class="section-head">
-        <text class="section-title">快捷入口</text>
-        <text class="section-hint">常用功能</text>
-      </view>
-      <view class="quick quick-grid">
-        <button class="ghost" @click="goTasks">我的任务</button>
-        <button class="ghost" @click="goBooking">预约上课</button>
-        <button class="ghost" @click="goMaterials">学习资料</button>
-        <button class="ghost" @click="goRecording">录播提交</button>
-        <view class="quick-cell">
-          <button class="ghost" @click="goNotices">消息中心</button>
-          <text v-if="unreadNotices" class="quick-dot">{{ unreadNotices > 99 ? "99+" : unreadNotices }}</text>
+      <template v-else>
+        <view class="child" @tap="selectedStudentId && openStudent(selectedStudentId)">
+          <view class="child-main">
+            <text class="child-name">{{ selectedStudent?.name }}</text>
+            <text class="child-meta">
+              {{ selectedStudent ? gradeLabel(selectedStudent.grade) : "" }} ·
+              {{ selectedStudent?.school || "未填学校" }}
+            </text>
+            <text class="child-link">查看学习档案 ›</text>
+          </view>
+          <view class="child-side">
+            <text class="child-hours" :class="{ warn: home.balance_hours <= 2 }">{{ home.balance_hours }}</text>
+            <text class="child-hours-label">剩余课时</text>
+          </view>
         </view>
-        <button class="ghost" @click="goArchive">作业档案</button>
-      </view>
 
-      <button class="ghost back-home" @click="goHome">回到首页</button>
+        <view class="section-head">
+          <text class="section-title">今天要做</text>
+          <text class="section-hint">点一下直接处理</text>
+        </view>
+        <view class="todo-grid">
+          <view class="todo" @tap="goTasks">
+            <text class="todo-num" :class="{ hot: home.pending_tasks > 0 }">{{ home.pending_tasks }}</text>
+            <text class="todo-label">待交作业</text>
+            <text class="todo-sub">提交后老师会批改</text>
+          </view>
+          <view class="todo" @tap="goNotices">
+            <text class="todo-num" :class="{ hot: home.pending_receipts > 0 }">{{ home.pending_receipts }}</text>
+            <text class="todo-label">待确认回执</text>
+            <text class="todo-sub">老师通知需要确认</text>
+          </view>
+          <view class="todo" @tap="goBooking">
+            <text class="todo-num" :class="{ hot: home.upcoming_bookings > 0 }">{{ home.upcoming_bookings }}</text>
+            <text class="todo-label">待上预约</text>
+            <text class="todo-sub">本周 {{ weekLessons }} 节课</text>
+          </view>
+          <view class="todo" @tap="goNotices">
+            <text class="todo-num" :class="{ hot: unreadNotices > 0 }">{{ unreadNotices }}</text>
+            <text class="todo-label">未读消息</text>
+            <text class="todo-sub">作业反馈与老师通知</text>
+          </view>
+        </view>
+
+        <view v-if="recentLessons.length" class="recent">
+          <view class="recent-head">
+            <text class="recent-title">最近消课</text>
+            <text class="recent-more" @tap="selectedStudentId && openStudent(selectedStudentId)">全部记录 ›</text>
+          </view>
+          <view v-for="item in recentLessons.slice(0, 3)" :key="item.id" class="recent-row">
+            <view class="recent-main">
+              <text class="recent-name">{{ lessonKindLabel[item.kind] || item.kind }}{{ item.note ? ` · ${item.note}` : "" }}</text>
+              <text class="recent-sub">{{ item.created_at.slice(0, 10) }} · 余额 {{ item.balance_after }}</text>
+            </view>
+            <text class="recent-delta">{{ item.delta_hours > 0 ? "+" : "" }}{{ item.delta_hours }}</text>
+          </view>
+        </view>
+
+        <view class="section-head">
+          <text class="section-title">常用功能</text>
+          <text class="section-hint">家长端</text>
+        </view>
+        <view class="quick-grid">
+          <button class="quick" @click="goTasks"><text class="quick-name">我的任务</text><text class="quick-sub">作业与录播练习</text></button>
+          <button class="quick" @click="goBooking"><text class="quick-name">我的课表</text><text class="quick-sub">本周课程安排</text></button>
+          <button class="quick" @click="goMaterials"><text class="quick-name">学习资料</text><text class="quick-sub">讲义与真题</text></button>
+          <button class="quick" @click="goArchive"><text class="quick-name">作业档案</text><text class="quick-sub">成绩与老师评语</text></button>
+          <view class="quick-cell">
+            <button class="quick" @click="goNotices"><text class="quick-name">消息中心</text><text class="quick-sub">通知与回执</text></button>
+            <text v-if="unreadNotices" class="quick-dot">{{ unreadNotices > 99 ? "99+" : unreadNotices }}</text>
+          </view>
+          <button class="quick" @click="goAddStudent"><text class="quick-name">添加学员</text><text class="quick-sub">双胞胎可绑定多个</text></button>
+        </view>
+
+        <view v-if="reminderAvailable" class="reminder">
+          <view class="reminder-text">
+            <text class="reminder-title">微信提醒</text>
+            <text class="reminder-hint">{{
+              reminderRemaining > 0
+                ? `已开启 ${reminderRemaining} 次，作业批改会通知你`
+                : "开启后作业发布、批改会收到服务通知"
+            }}</text>
+          </view>
+          <button class="reminder-btn" :disabled="subscribing" :loading="subscribing" @click="enableReminders">
+            {{ reminderRemaining > 0 ? "再开一次" : "开启" }}
+          </button>
+        </view>
+
+        <view class="foot">
+          <text class="foot-link" @tap="goPassword">账号与安全</text>
+          <text class="foot-phone">{{ phone }}</text>
+        </view>
+      </template>
     </template>
   </view>
 </template>
@@ -459,289 +464,238 @@ function goNotices(): void {
 @import "@/styles/tokens.scss";
 
 .page {
-  min-height: 100vh;
-  padding: 32rpx $hm-space calc(48rpx + env(safe-area-inset-bottom));
   box-sizing: border-box;
+  min-height: 100vh;
+  padding: 24rpx 24rpx calc(48rpx + env(safe-area-inset-bottom));
   background: $hm-bg;
 }
 
-.top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-}
-
-.hello {
-  display: block;
-  font-size: 40rpx;
-  font-weight: 700;
-}
-
-.phone {
-  display: block;
-  margin-top: 6rpx;
-  font-size: 24rpx;
-  color: $hm-muted;
-}
-
-.link {
-  font-size: 26rpx;
-  color: $hm-muted;
-}
-
-.quick {
-  display: flex;
-  gap: 16rpx;
-  margin: 20rpx 0;
-}
-
-.quick button {
-  flex: 1;
-}
-
-.quick-grid {
-  flex-wrap: wrap;
-  justify-content: space-between;
-}
-
-.quick-grid button {
-  flex: 0 0 48%;
-  width: 48%;
-  box-sizing: border-box;
-}
-
-.quick-grid .ghost {
-  margin-top: 0;
-  margin-bottom: 16rpx;
-}
-
-.quick-cell {
-  position: relative;
-  flex: 0 0 48%;
-  width: 48%;
-  display: flex;
-}
-
-.quick-cell button {
-  flex: 1;
-  width: 100%;
-  margin: 0;
-}
-
-.quick-dot {
-  position: absolute;
-  top: 18rpx;
-  right: 8rpx;
-  min-width: 34rpx;
-  height: 34rpx;
-  padding: 0 8rpx;
-  border-radius: 17rpx;
-  background: #b91c1c;
-  color: #fff;
-  font-size: 20rpx;
-  line-height: 34rpx;
-  text-align: center;
-  box-sizing: border-box;
-}
-
-.children {
-  margin-top: 22rpx;
-}
-
-.children-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-}
-
-.children-title {
-  font-size: 26rpx;
-  font-weight: 600;
-  color: $hm-text;
-}
-
-.add-link {
-  font-size: 24rpx;
-  color: $hm-primary-strong;
-}
-
-.child-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12rpx;
-  margin-top: 12rpx;
-}
-
-.child-chip {
-  padding: 12rpx 26rpx;
-  border-radius: 999rpx;
-  font-size: 26rpx;
-  color: $hm-muted;
-  background: $hm-surface;
-  border: 1rpx solid $hm-border;
-}
-
-.child-chip.on {
+.hero {
+  padding: 28rpx 28rpx 30rpx;
+  border-radius: 24rpx;
+  background: linear-gradient(135deg, #0b2f2b 0%, #145a51 100%);
   color: #ffffff;
-  background: $hm-primary;
-  border-color: $hm-primary;
 }
 
-.children-empty {
-  display: block;
-  margin-top: 10rpx;
-  font-size: 24rpx;
-  line-height: 1.6;
-  color: $hm-muted;
-}
-
-.child-card {
+.hero-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 18rpx;
-  padding: 20rpx 24rpx;
-  border-radius: $hm-radius;
+}
+
+.hero-brand {
+  font-size: 22rpx;
+  letter-spacing: 3rpx;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.hero-exit {
+  font-size: 23rpx;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.hero-greet {
+  display: block;
+  margin-top: 26rpx;
+  font-size: 42rpx;
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: 1rpx;
+}
+
+.hero-sub {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 23rpx;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-top: 22rpx;
+}
+
+.switch-chip {
+  padding: 8rpx 20rpx;
+  border: 1rpx solid rgba(255, 255, 255, 0.2);
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  color: rgba(255, 255, 255, 0.82);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.switch-chip.on {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: $hm-primary-strong;
+  font-weight: 600;
+}
+
+.child {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  margin-top: 20rpx;
+  padding: 26rpx;
+  border: 1rpx solid $hm-line;
+  border-radius: 20rpx;
   background: $hm-surface;
-  border: 1rpx solid $hm-border;
 }
 
 .child-main {
-  display: flex;
-  flex-direction: column;
-  gap: 6rpx;
+  flex: 1;
+  min-width: 0;
 }
 
 .child-name {
-  font-size: 30rpx;
-  font-weight: 600;
-  color: $hm-ink;
+  display: block;
+  font-size: 34rpx;
+  font-weight: 700;
+  color: $hm-ink-2;
 }
 
 .child-meta {
-  font-size: 24rpx;
-  color: $hm-muted;
+  display: block;
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: $hm-muted-2;
 }
 
-.child-more {
-  font-size: 24rpx;
-  color: $hm-primary-strong;
+.child-link {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 22rpx;
+  color: $hm-primary;
+}
+
+.child-side {
+  flex-shrink: 0;
+  padding-left: 22rpx;
+  border-left: 1rpx solid $hm-line;
+  text-align: center;
+}
+
+.child-hours {
+  display: block;
+  font-family: $hm-serif;
+  font-size: 46rpx;
+  line-height: 1;
+  font-weight: 700;
+  color: $hm-primary;
+}
+
+.child-hours.warn {
+  color: $hm-danger;
+}
+
+.child-hours-label {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 20rpx;
+  color: $hm-muted-2;
 }
 
 .section-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  margin-top: 30rpx;
+  margin: 30rpx 6rpx 14rpx;
 }
 
 .section-title {
-  font-size: 30rpx;
-  font-weight: 600;
-  color: $hm-ink;
+  font-size: 28rpx;
+  font-weight: 700;
+  color: $hm-ink-2;
 }
 
 .section-hint {
-  font-size: 22rpx;
-  color: $hm-muted;
+  font-size: 21rpx;
+  color: $hm-muted-2;
 }
 
-.back-home {
-  margin-top: 26rpx;
+.todo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 16rpx;
 }
 
-.card.on {
-  border-color: $hm-primary;
-  box-shadow: 0 0 0 2rpx rgba(15, 118, 110, 0.14);
-}
-
-.empty-btn {
-  height: 76rpx;
-  margin-top: 20rpx;
-  line-height: 76rpx;
-  border-radius: 38rpx;
-  font-size: 26rpx;
-  color: #ffffff;
-  background: $hm-primary;
-}
-
-.empty-btn::after {
-  border: none;
-}
-
-.account {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 16rpx;
-  padding: 16rpx 24rpx;
-  border-radius: $hm-radius;
+.todo {
+  padding: 22rpx;
+  border: 1rpx solid $hm-line;
+  border-radius: 20rpx;
   background: $hm-surface;
-  border: 1rpx solid $hm-border;
 }
 
-.account-text {
-  font-size: 24rpx;
-  color: $hm-muted;
+.todo-num {
+  display: block;
+  font-family: $hm-serif;
+  font-size: 46rpx;
+  line-height: 1;
+  font-weight: 700;
+  color: $hm-ink-2;
+  font-variant-numeric: tabular-nums;
 }
 
-.account-link {
-  font-size: 24rpx;
-  color: $hm-primary-strong;
+.todo-num.hot {
+  color: #c2410c;
 }
 
-.stats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14rpx;
-  margin-top: 24rpx;
+.todo-label {
+  display: block;
+  margin-top: 10rpx;
+  font-size: 25rpx;
+  font-weight: 600;
+  color: $hm-ink-2;
 }
 
-.stat {
-  flex: 1 1 28%;
-  min-width: 180rpx;
-  padding: 22rpx 18rpx;
-  border-radius: $hm-radius;
-  background: $hm-surface;
-  border: 1rpx solid $hm-border;
-}
-
-.stat-value.warn {
-  color: $hm-accent;
+.todo-sub {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 20rpx;
+  line-height: 1.4;
+  color: $hm-muted-2;
 }
 
 .recent {
-  margin-top: 22rpx;
+  margin-top: 24rpx;
+  padding: 0 24rpx;
+  border: 1rpx solid $hm-line;
+  border-radius: 20rpx;
   background: $hm-surface;
-  border: 1rpx solid $hm-rule;
-  border-radius: $hm-radius;
-  padding: 22rpx 24rpx;
 }
 
 .recent-head {
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  align-items: baseline;
-  margin-bottom: 10rpx;
+  padding: 22rpx 0;
+  border-bottom: 1rpx solid $hm-line;
 }
 
 .recent-title {
-  font-size: 28rpx;
+  font-size: 26rpx;
   font-weight: 600;
-  color: $hm-ink;
+  color: $hm-ink-2;
 }
 
 .recent-more {
-  font-size: 22rpx;
-  color: $hm-primary-strong;
+  font-size: 21rpx;
+  color: $hm-primary;
 }
 
 .recent-row {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  padding: 14rpx 0;
-  border-top: 1rpx solid $hm-rule;
+  gap: 16rpx;
+  padding: 18rpx 0;
+  border-bottom: 1rpx solid $hm-line;
+}
+
+.recent-row:last-child {
+  border-bottom: none;
 }
 
 .recent-main {
@@ -751,173 +705,198 @@ function goNotices(): void {
 
 .recent-name {
   display: block;
-  font-size: 26rpx;
-  color: $hm-ink;
+  font-size: 24rpx;
+  color: $hm-ink-2;
 }
 
 .recent-sub {
   display: block;
-  margin-top: 4rpx;
-  font-size: 22rpx;
-  color: $hm-muted;
+  margin-top: 5rpx;
+  font-size: 20rpx;
+  color: $hm-muted-2;
 }
 
 .recent-delta {
-  flex: none;
+  flex-shrink: 0;
+  font-family: $hm-serif;
   font-size: 28rpx;
-  font-weight: 600;
-  color: $hm-primary;
-}
-
-.next-booking {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 14rpx;
-  padding: 16rpx 22rpx;
-  border-radius: 14rpx;
-  background: rgba(15, 118, 110, 0.08);
-  border: 1rpx solid rgba(15, 118, 110, 0.24);
-}
-
-.next-label {
-  font-size: 24rpx;
-  color: $hm-muted;
-}
-
-.next-time {
-  font-size: 26rpx;
-  color: $hm-primary-strong;
-}
-
-.stat-value {
-  display: block;
-  font-size: 42rpx;
   font-weight: 700;
   color: $hm-primary;
 }
 
-.stat-label {
-  display: block;
-  margin-top: 4rpx;
-  font-size: 22rpx;
-  color: $hm-muted;
+.quick-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14rpx;
 }
 
-.card {
-  margin-top: 18rpx;
-  padding: 24rpx;
-  border-radius: $hm-radius;
+.quick {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 20rpx 22rpx;
+  border: 1rpx solid $hm-line;
+  border-radius: 18rpx;
   background: $hm-surface;
-  border: 1rpx solid $hm-border;
+  text-align: left;
+  line-height: 1.3;
 }
 
-.card-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+.quick::after {
+  border: none;
 }
 
-.name {
-  font-size: 32rpx;
-  font-weight: 600;
-}
-
-.badge {
-  padding: 4rpx 14rpx;
-  border-radius: 20rpx;
-  font-size: 22rpx;
-  color: $hm-primary-strong;
-  background: #ccfbf1;
-}
-
-.meta {
+.quick-name {
   display: block;
-  margin-top: 8rpx;
-  font-size: 24rpx;
-  color: $hm-muted;
+  font-size: 25rpx;
+  font-weight: 600;
+  color: $hm-ink-2;
+}
+
+.quick-sub {
+  display: block;
+  margin-top: 5rpx;
+  font-size: 20rpx;
+  color: $hm-muted-2;
+}
+
+.quick-cell {
+  position: relative;
+}
+
+.quick-dot {
+  position: absolute;
+  top: 12rpx;
+  right: 14rpx;
+  min-width: 30rpx;
+  height: 30rpx;
+  padding: 0 8rpx;
+  border-radius: 999rpx;
+  background: $hm-danger;
+  color: #ffffff;
+  font-size: 18rpx;
+  line-height: 30rpx;
+  text-align: center;
 }
 
 .reminder {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 18rpx;
   margin-top: 24rpx;
-  padding: 24rpx;
-  border-radius: $hm-radius;
+  padding: 22rpx;
+  border: 1rpx solid $hm-line;
+  border-radius: 20rpx;
   background: $hm-surface;
-  border: 1rpx solid $hm-border;
 }
 
 .reminder-text {
   flex: 1;
-  margin-right: 20rpx;
+  min-width: 0;
 }
 
 .reminder-title {
   display: block;
-  font-size: 30rpx;
+  font-size: 25rpx;
   font-weight: 600;
+  color: $hm-ink-2;
 }
 
 .reminder-hint {
   display: block;
-  margin-top: 6rpx;
-  font-size: 22rpx;
-  color: $hm-muted;
+  margin-top: 4rpx;
+  font-size: 20rpx;
+  line-height: 1.45;
+  color: $hm-muted-2;
 }
 
 .reminder-btn {
-  min-width: 180rpx;
+  flex-shrink: 0;
+  width: 160rpx;
   height: 64rpx;
-  padding: 0 24rpx;
-  line-height: 64rpx;
-  border-radius: 32rpx;
-  font-size: 24rpx;
-  color: #ffffff;
+  margin: 0;
+  padding: 0;
+  border-radius: 999rpx;
   background: $hm-primary;
+  color: #ffffff;
+  font-size: 23rpx;
+  line-height: 64rpx;
+}
+
+.reminder-btn::after {
+  border: none;
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 28rpx;
+  padding: 0 8rpx;
+  font-size: 20rpx;
+  color: $hm-muted-2;
+}
+
+.foot-link {
+  color: $hm-muted-2;
+}
+
+.foot-phone {
+  font-variant-numeric: tabular-nums;
+}
+
+.error {
+  margin-top: 20rpx;
+  padding: 20rpx 24rpx;
+  border-radius: 16rpx;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 23rpx;
+  line-height: 1.5;
+}
+
+.hint {
+  padding: 100rpx 0;
+  text-align: center;
+  font-size: 24rpx;
+  color: $hm-muted-2;
 }
 
 .empty {
-  margin-top: 24rpx;
-  padding: 28rpx;
-  border-radius: $hm-radius;
+  margin-top: 20rpx;
+  padding: 48rpx 32rpx;
+  border: 1rpx solid $hm-line;
+  border-radius: 20rpx;
   background: $hm-surface;
-  border: 1rpx solid $hm-border;
+  text-align: center;
 }
 
 .empty-title {
   display: block;
   font-size: 30rpx;
-  font-weight: 600;
+  font-weight: 700;
+  color: $hm-ink-2;
 }
 
 .empty-hint {
   display: block;
-  margin-top: 8rpx;
-  font-size: 24rpx;
-  color: $hm-muted;
+  margin-top: 12rpx;
+  font-size: 22rpx;
+  line-height: 1.6;
+  color: $hm-muted-2;
 }
 
-.hint,
-.error {
-  margin-top: 24rpx;
-  font-size: 26rpx;
-  color: $hm-muted;
+.empty-btn {
+  margin-top: 26rpx;
+  height: 76rpx;
+  border-radius: 999rpx;
+  background: $hm-primary;
+  color: #ffffff;
+  font-size: 25rpx;
+  line-height: 76rpx;
 }
 
-.error {
-  color: #b91c1c;
-}
-
-.ghost {
-  height: 88rpx;
-  margin-top: 28rpx;
-  line-height: 88rpx;
-  border-radius: 44rpx;
-  font-size: 28rpx;
-  background: $hm-surface;
-  border: 1rpx solid $hm-border;
-  color: $hm-muted;
+.empty-btn::after {
+  border: none;
 }
 </style>
