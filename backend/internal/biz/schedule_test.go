@@ -46,6 +46,9 @@ func (f *fakeScheduleRepo) CreateMany(_ context.Context, items []*Schedule) erro
 
 func (f *fakeScheduleRepo) Update(_ context.Context, id string, in UpdateScheduleInput) error {
 	f.updated = in
+	if in.ConsumeBy != "" {
+		f.consumed++
+	}
 	return nil
 }
 
@@ -61,11 +64,6 @@ func (f *fakeScheduleRepo) StudentGrade(context.Context, string) (string, error)
 
 func (f *fakeScheduleRepo) HasConflict(context.Context, string, string, string, string, string, string, string, bool) (bool, error) {
 	return f.conflict, nil
-}
-
-func (f *fakeScheduleRepo) ConsumeLesson(context.Context, string, string) (*ScheduleConsume, error) {
-	f.consumed++
-	return &ScheduleConsume{Consumed: true}, nil
 }
 
 func (f *fakeScheduleRepo) ListCourseTypes(context.Context) ([]CourseType, error) {

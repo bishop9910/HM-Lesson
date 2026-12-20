@@ -167,6 +167,29 @@ func (s *Server) PurchaseLessonHours(ctx khttp.Context) error {
 	return ctx.JSON(http.StatusOK, map[string]any{"account": toLessonAccountDTO(*account)})
 }
 
+func (s *Server) ReverseLesson(ctx khttp.Context) error {
+	staff, err := s.requireStaff(ctx, true)
+	if err != nil {
+		return err
+	}
+	if staff.Hidden {
+		return fail(ctx, 403, "FORBIDDEN", "仅负责人可冲正")
+	}
+	uc, err := s.requireLessons(ctx)
+	if err != nil {
+		return err
+	}
+	var req lessonHoursRequest
+	if err := ctx.Bind(&req); err != nil {
+		return fail(ctx, 400, "INVALID_BODY", "请填写冲正原因")
+	}
+	account, err := uc.Reverse(ctx, staff, ctx.Vars().Get("studentID"), ctx.Vars().Get("entryID"), req.Reason)
+	if err != nil {
+		return mapLessonError(ctx, err)
+	}
+	return ctx.JSON(200, map[string]any{"account": toLessonAccountDTO(*account)})
+}
+
 // AdjustLessonHours 手工调整课时（原因必填，写 adjust 流水）。
 func (s *Server) AdjustLessonHours(ctx khttp.Context) error {
 	staff, err := s.requireStaff(ctx, true)
@@ -246,7 +269,7 @@ func (s *Server) PortalLessonAccount(ctx khttp.Context) error {
 	}
 	var bookings []bookingDTO
 	if s.bookings != nil {
-		items, err := s.bookings.PortalBookings(ctx, guardianID)
+		items, err := s.bookings.PortalBookings(ctx, guardianID, "")
 		if err != nil {
 			return mapBookingError(ctx, err)
 		}

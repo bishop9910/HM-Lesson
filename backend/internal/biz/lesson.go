@@ -28,6 +28,7 @@ const (
 
 var (
 	ErrLessonAccountNotFound = errors.New("lesson account not found")
+	ErrLessonAlreadyCharged  = errors.New("overlapping lesson already charged")
 	ErrInvalidLedger         = errors.New("invalid lesson ledger")
 	ErrInsufficientHours     = errors.New("insufficient lesson hours")
 	ErrLedgerReasonRequired  = errors.New("ledger reason required")
@@ -84,6 +85,18 @@ type LessonUsecase struct {
 
 func NewLessonUsecase(repo LessonRepo) *LessonUsecase {
 	return &LessonUsecase{repo: repo}
+}
+
+// Reverse 仅返还原消课，不允许调用方自报金额。
+func (uc *LessonUsecase) Reverse(ctx context.Context, actor *Staff, student, original, reason string) (*LessonAccount, error) {
+	if actor == nil || actor.Role != RoleOwner || actor.Hidden {
+		return nil, ErrForbidden
+	}
+	reason = strings.TrimSpace(reason)
+	if reason == "" || len([]rune(reason)) > 500 || student == "" || original == "" {
+		return nil, ErrInvalidLedger
+	}
+	return uc.repo.ApplyLedger(ctx, &LedgerEntry{StudentID: student, Type: LedgerRefund, RefType: "reversal", RefID: original, Reason: reason, OperatorID: actor.ID})
 }
 
 // List 返回全部学员的课时账户（含从未充值的学员，余额为 0）。
@@ -170,4 +183,9 @@ func trimReason(reason string) string {
 
 func roundHours(v float64) float64 {
 	return math.Round(v*100) / 100
+}
+
+// CanConsumeHours 在账户行锁内检查余额和有效期。零时间表示没有设置有效期。
+func CanConsumeHours(status string, balance, hours float64, validUntil, now time.Time) bool {
+	return status == LessonActive && hours > 0 && balance >= hours && (validUntil.IsZero() || !validUntil.Before(now))
 }

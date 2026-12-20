@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { useReviewQueue } from "../../review-queue";
 import { onLoad } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
 import { uploadImage } from "@/utils/cloud";
@@ -72,6 +73,21 @@ const statusLabels: Record<string, string> = {
 };
 
 const id = ref("");
+const queue = useReviewQueue();
+const continuous = ref(false);
+const current = computed(() => continuous.value ? queue.targets[0] : undefined);
+
+async function nextReview() {
+  const next = queue.advance();
+  if (!next) {
+    uni.navigateBack();
+    return;
+  }
+  id.value = next.task_id;
+  uni.pageScrollTo({ scrollTop: 0, duration: 0 });
+  await load();
+}
+
 const task = ref<Task | null>(null);
 const assignments = ref<Assignment[]>([]);
 const stats = ref<Stats | null>(null);
@@ -97,6 +113,7 @@ const studentIndex = computed(() => {
 
 const filteredAssignments = computed(() =>
   assignments.value.filter((item) => {
+    if (current.value) return item.id === current.value.id;
     const student = item.student_id ? studentIndex.value.get(item.student_id) : undefined;
     if (!student) return !filterGroup.value && !filterGrade.value;
     return filterStudents([student], filterGroup.value, filterGrade.value).length > 0;
@@ -120,10 +137,11 @@ function fmt(iso?: string): string {
 
 async function load(): Promise<void> {
   loading.value = true;
+  error.value = "";
   try {
     const [res, studentRes] = await Promise.all([
       request<{ task: Task; assignments: Assignment[]; stats: Stats }>(`/api/v1/tasks/${id.value}`, "GET"),
-      request<{ items: StudentLike[] }>("/api/v1/students?page=1&page_size=200", "GET"),
+      continuous.value ? Promise.resolve({ items: [] }) : request<{ items: StudentLike[] }>("/api/v1/students?page=1&page_size=200", "GET"),
     ]);
     task.value = res.task;
     assignments.value = res.assignments;
@@ -136,7 +154,8 @@ async function load(): Promise<void> {
   }
 }
 
-function openReview(a: Assignment): void {  active.value = a;
+function openReview(a: Assignment): void {
+  active.value = a;
   score.value = a.score === undefined ? "" : String(a.score);
   comment.value = a.comment || "";
   returnReason.value = "";
@@ -174,7 +193,7 @@ function removeReviewImage(index: number): void {
 }
 
 async function submitReview(): Promise<void> {
-  if (!active.value) return;
+  if (saving.value || !active.value) return;
   if (uploading.value) {
     uni.showToast({ title: "图片还在上传", icon: "none" });
     return;
@@ -190,7 +209,8 @@ async function submitReview(): Promise<void> {
     await request(`/api/v1/assignments/${active.value.id}/review`, "POST", payload);
     uni.showToast({ title: returnReason.value.trim() ? "已打回" : "已批阅", icon: "success" });
     active.value = null;
-    await load();
+    if (continuous.value) await nextReview();
+    else await load();
   } catch (e) {
     uni.showToast({ title: e instanceof ApiError ? e.message : "操作失败", icon: "none" });
   } finally {
@@ -269,6 +289,7 @@ function goArchive(): void {
 
 onLoad((options) => {
   id.value = (options?.id as string) || "";
+  continuous.value = options?.queue === "1" && queue.targets[0]?.task_id === id.value;
   if (!id.value) {
     error.value = "缺少任务 id";
     loading.value = false;
@@ -296,6 +317,7 @@ onLoad((options) => {
         <view v-if="task.file_ids?.length" class="images">
           <image v-for="f in task.file_ids" :key="f" :src="f" mode="aspectFill" class="thumb" @tap="preview(task.file_ids, f)" />
         </view>
+        <template v-if="!continuous">
         <view class="stats">
           <view class="stat"><text class="num">{{ stats?.assigned }}</text><text class="lbl">下发</text></view>
           <view class="stat"><text class="num">{{ stats?.submitted }}</text><text class="lbl">已交</text></view>
@@ -305,8 +327,14 @@ onLoad((options) => {
         <view class="bar"><view class="bar-in" :style="{ width: `${Math.round((stats?.rate || 0) * 100)}%` }" /></view>
         <button v-if="task.status === 'published'" class="ghost close" @tap="closeTask">结束任务</button>
         <button class="danger-btn close" @tap="deleteTask">删除任务</button>
+        </template>
       </view>
 
+      <view v-if="continuous" class="section-head">
+        <text>连续批阅 · 剩余 {{ queue.targets.length }} 份</text>
+        <text class="hm-link" @tap="nextReview">跳过</text>
+      </view>
+      <template v-else>
       <view class="section-head">
         <text>学员提交（{{ filteredAssignments.length }} / {{ assignments.length }}）</text>
         <text class="sub" @tap="goArchive">作业档案 ›</text>
@@ -335,6 +363,8 @@ onLoad((options) => {
         </view>
       </view>
 
+      </template>
+      <view v-if="continuous && !filteredAssignments.length" class="hm-state">这份作业已移除</view>
       <view v-for="a in filteredAssignments" :key="a.id" class="card assignment">
         <view class="row">
           <text class="name">{{ a.student_name }}</text>
@@ -369,11 +399,11 @@ onLoad((options) => {
       <view v-else-if="filteredAssignments.length === 0" class="hint">当前筛选没有学员</view>
     </template>
 
-    <view v-if="active" class="mask" @tap.self="active = null">
+    <view v-if="active" class="mask" @tap.self="!saving && !uploading && (active = null)">
       <view class="sheet" @click.stop>
         <view class="sheet-head">
           <text class="sheet-title">批阅 · {{ active.student_name }}</text>
-          <text class="close" @tap="active = null">关闭</text>
+          <text class="close" @tap="!saving && !uploading && (active = null)">关闭</text>
         </view>
         <view v-if="active.submission?.text" class="quote">{{ active.submission.text }}</view>
         <input v-model="score" class="field" type="digit" placeholder="评分 0–100（可空）" />
@@ -389,9 +419,11 @@ onLoad((options) => {
             <text class="thumb-remove" @tap="removeReviewImage(i)">×</text>
           </view>
         </view>
-        <view class="actions">
-          <button class="ghost" :disabled="saving" @tap="active = null">取消</button>
-          <button class="primary" :disabled="saving" @tap="submitReview">提交批阅</button>
+        <view class="hm-actions">
+          <button class="hm-secondary" :disabled="saving || uploading" @tap="active = null">取消</button>
+          <button class="hm-primary" :loading="saving" :disabled="saving || uploading" @tap="submitReview">
+            {{ returnReason.trim() ? '打回' : '批阅' }}{{ continuous && queue.targets.length > 1 ? '并继续' : '并完成' }}
+          </button>
         </view>
       </view>
     </view>

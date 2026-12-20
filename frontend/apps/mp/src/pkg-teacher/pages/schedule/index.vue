@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { classKey, markRoster } from "../../attendance";
+import type { AttendanceStatus } from "../../composables/schedule";
 import { computed, onMounted, ref, watch } from "vue";
 import { ApiError, request } from "@/utils/request";
 import {
@@ -47,6 +49,7 @@ const isOwner = computed(() => session.isOwner);
 const {
   state,
   addLesson,
+  updateLesson,
   createCourseType,
   deleteCourseType,
   fetchWeek,
@@ -144,7 +147,7 @@ interface DayGroup {
 const dayGroups = computed<DayGroup[]>(() => {
   const map = new Map<string, DayGroup>();
   for (const lesson of dayLessons.value) {
-    const key = `${lesson.start}-${lesson.end}-${lesson.course}`;
+    const key = classKey(lesson);
     const existing = map.get(key);
     if (existing) existing.lessons.push(lesson);
     else
@@ -161,6 +164,43 @@ const dayGroups = computed<DayGroup[]>(() => {
 });
 
 const expandedGroup = ref("");
+
+const selected = ref<string[]>([]);
+const marking = ref(false);
+const outcomes = ref<Record<string, string>>({});
+watch([selectedDay, weekOffset, teacher, filterCourse, filterGroup, expandedGroup], () => {
+  selected.value = [];
+});
+
+function toggleMember(id: string) {
+  if (marking.value) return;
+  selected.value = selected.value.includes(id)
+    ? selected.value.filter(current => current !== id) : [...selected.value, id];
+}
+
+async function mark(group: DayGroup, status: AttendanceStatus) {
+  if (marking.value) return;
+  const ids = group.lessons.filter(l => selected.value.includes(l.id) && l.attendance === "pending").map(l => l.id);
+  if (!ids.length) return;
+  marking.value = true;
+  try {
+    const result = await uni.showModal({
+      title: group.course + " · " + statusLabels[status],
+      content: `确定为选中的 ${ids.length} 位学员点名？` + (status === "present" ? "有效余额充足时每人扣 1 课时。" : "本次不扣课时。"),
+      confirmText: "确认点名",
+    });
+    if (!result.confirm) return;
+    const failures: string[] = [];
+    await markRoster(ids, status, updateLesson, (id, message, failed) => {
+      outcomes.value[id] = failed ? "失败 · " + message : message;
+      if (failed) failures.push(id);
+    });
+    if (expandedGroup.value === group.key) selected.value = failures;
+    uni.showToast({ title: failures.length ? `${failures.length} 人失败，请核对后重试` : "点名完成", icon: "none" });
+  } finally {
+    marking.value = false;
+  }
+}
 
 function toggleGroup(key: string): void {
   expandedGroup.value = expandedGroup.value === key ? "" : key;
@@ -504,6 +544,12 @@ async function submit(): Promise<void> {
         </view>
 
         <view v-if="group.lessons.length > 1 && expandedGroup === group.key" class="group-list">
+          <view class="hm-filters">
+            <text class="hm-link" @tap="!marking && (selected = selected.length ? [] : group.lessons.filter(l => l.attendance === 'pending').map(l => l.id))">
+              {{ selected.length ? '取消选择' : '全选未点名' }}
+            </text>
+            <text class="hm-meta">已选 {{ selected.length }} 人</text>
+          </view>
           <view
             v-for="lesson in group.lessons"
             :key="lesson.id"
@@ -511,14 +557,23 @@ async function submit(): Promise<void> {
             hover-class="group-row--pressed"
             @tap.stop="openLesson(lesson)"
           >
+            <view v-if="lesson.attendance === 'pending'" class="member-check" @tap.stop="toggleMember(lesson.id)">
+              <checkbox :checked="selected.includes(lesson.id)" :disabled="marking" />
+            </view>
             <view class="group-main">
               <text class="group-name">{{ lesson.studentName }}</text>
+              <text v-if="outcomes[lesson.id]" class="hm-meta">{{ outcomes[lesson.id] }}</text>
               <text class="group-grade">{{ gradeLabels[lesson.grade] || lesson.grade }}</text>
             </view>
             <view class="status" :class="`status--${lesson.attendance}`">
               <view class="status-dot" />
               <text>{{ statusLabels[lesson.attendance] }}</text>
             </view>
+          </view>
+          <view v-if="selected.length" class="hm-actions">
+            <button class="hm-secondary" :disabled="marking" @tap="mark(group, 'leave')">请假</button>
+            <button class="hm-secondary" :disabled="marking" @tap="mark(group, 'absent')">缺席</button>
+            <button class="hm-primary" :loading="marking" :disabled="marking" @tap="mark(group, 'present')">到课</button>
           </view>
         </view>
       </view>
@@ -1014,6 +1069,7 @@ async function submit(): Promise<void> {
   background: rgba(15, 118, 110, 0.05);
 }
 
+.member-check { padding: 10px 8px 10px 0; }
 .group-main {
   display: flex;
   align-items: baseline;

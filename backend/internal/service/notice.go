@@ -152,6 +152,9 @@ func (s *Server) CreateNotice(ctx khttp.Context) error {
 	if err := ctx.Bind(&req); err != nil {
 		return fail(ctx, http.StatusBadRequest, "VALIDATION_FAILED", "请求格式不正确")
 	}
+	if err := s.checkFiles(ctx, actor.ID, "submissions", req.FileIDs, nil); err != nil {
+		return err
+	}
 	notice, err := s.notices.Create(ctx, actor.ID, req.input())
 	if err != nil {
 		return mapNoticeError(ctx, err)
@@ -176,7 +179,8 @@ func (s *Server) GetNotice(ctx khttp.Context) error {
 
 // UpdateNotice 修改草稿。
 func (s *Server) UpdateNotice(ctx khttp.Context) error {
-	if _, err := s.requireStaff(ctx, false); err != nil {
+	actor, err := s.requireStaff(ctx, false)
+	if err != nil {
 		return err
 	}
 	if err := s.requireNotices(ctx); err != nil {
@@ -185,6 +189,15 @@ func (s *Server) UpdateNotice(ctx khttp.Context) error {
 	var req noticeRequest
 	if err := ctx.Bind(&req); err != nil {
 		return fail(ctx, http.StatusBadRequest, "VALIDATION_FAILED", "请求格式不正确")
+	}
+	if len(req.FileIDs) > 0 {
+		previous, err := s.notices.Get(ctx, ctx.Vars().Get("id"))
+		if err != nil {
+			return mapNoticeError(ctx, err)
+		}
+		if err := s.checkFiles(ctx, actor.ID, "submissions", req.FileIDs, previous.FileIDs); err != nil {
+			return err
+		}
 	}
 	notice, err := s.notices.Update(ctx, ctx.Vars().Get("id"), req.input())
 	if err != nil {

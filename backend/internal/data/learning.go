@@ -504,8 +504,12 @@ LIMIT 20`, studentID).Scan(&rows).Error; err != nil {
 }
 
 func (r *learningRepo) GuardianStudentOK(ctx context.Context, guardianID, studentID string) (bool, error) {
+	return guardianStudentOK(r.db.WithContext(ctx), guardianID, studentID)
+}
+
+func guardianStudentOK(db *gorm.DB, guardianID, studentID string) (bool, error) {
 	var n int64
-	err := r.db.WithContext(ctx).Raw(`
+	err := db.Raw(`
 SELECT COUNT(*) FROM students st
 JOIN student_guardians sg ON sg.student_id = st.id
 JOIN guardians g ON g.id = sg.guardian_id AND g.status = 'active'

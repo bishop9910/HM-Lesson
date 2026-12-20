@@ -71,7 +71,12 @@ type Submission struct {
 }
 
 // TaskAssignment 是一个学员的一份任务。
+func CanSubmitAssignment(taskStatus, status string) bool {
+	return taskStatus == TaskPublished && (status == AssignmentPending || status == AssignmentReturned)
+}
+
 type TaskAssignment struct {
+	TaskStatus    string
 	ID            string
 	TaskID        string
 	TaskTitle     string

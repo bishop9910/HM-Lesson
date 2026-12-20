@@ -14,6 +14,7 @@ interface Assignment {
   student_id?: string;
   student_name?: string;
   status: string;
+  task_status: string;
   due_at?: string;
   submitted_at?: string;
   score?: number;
@@ -41,15 +42,15 @@ function fmt(iso?: string): string {
 }
 
 function overdue(a: Assignment): boolean {
-  return a.status === "pending" && Boolean(a.due_at) && new Date(a.due_at!).getTime() < Date.now();
+  return a.task_status !== "closed" && (a.status === "pending" || a.status === "returned") && Boolean(a.due_at) && new Date(a.due_at!).getTime() < Date.now();
 }
 
 const visible = computed(() =>
   items.value.filter((a) => {
-    if (studentId.value && a.student_id && a.student_id !== studentId.value) return false;
+    if (studentId.value && a.student_id !== studentId.value) return false;
     return tab.value === "todo"
-      ? a.status === "pending" || a.status === "returned"
-      : a.status === "submitted" || a.status === "reviewed";
+      ? a.task_status !== "closed" && (a.status === "pending" || a.status === "returned")
+      : a.status === "submitted" || a.status === "reviewed" || a.task_status === "closed";
   }),
 );
 
@@ -96,7 +97,7 @@ onShow(load);
 
     <view class="tabs">
       <view class="tab" :class="{ on: tab === 'todo' }" @tap="tab = 'todo'">待完成</view>
-      <view class="tab" :class="{ on: tab === 'done' }" @tap="tab = 'done'">已提交</view>
+      <view class="tab" :class="{ on: tab === 'done' }" @tap="tab = 'done'">提交记录与已关闭</view>
     </view>
 
     <view v-if="loading" class="hint">加载中…</view>
@@ -109,7 +110,7 @@ onShow(load);
     <view v-for="a in visible" :key="a.id" class="card" @tap="open(a)">
       <view class="row">
         <text class="title">{{ a.task_title }}</text>
-        <text class="badge" :class="a.status">{{ statusLabels[a.status] }}</text>
+        <text class="badge" :class="a.status">{{ a.task_status === "closed" ? "已关闭" : statusLabels[a.status] }}</text>
       </view>
       <view class="meta">
         <text v-if="a.course_type === 'recording'" class="course">录播练习</text>

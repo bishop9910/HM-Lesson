@@ -9,6 +9,10 @@ import {
   writeSelectedStudentId,
 } from "@/utils/portal-student";
 
+import HmTabs from "@/components/HmTabs.vue";
+import HmRow from "@/components/HmRow.vue";
+import { dayKey, localTime, upcoming, type Booking, type Lesson } from "@/utils/agenda";
+
 interface Student {
   id: string;
   name: string;
@@ -20,13 +24,14 @@ interface Student {
 interface Home {
   guardian: { name: string; phone: string };
   students: Student[];
-  pending_tasks: number;
-  balance_hours: number;
   pending_receipts: number;
+}
+interface StudentSummary {
+  tasks: { id: string; task_status: string; title: string; status: string; due_at?: string }[];
+  balance_hours: number;
+  pending_tasks: number;
   upcoming_bookings: number;
-  next_booking_at: string;
-  materials_count: number;
-  latest_material_name: string;
+  lessons: LessonLite[];
 }
 interface NotificationItem {
   id: string;
@@ -73,27 +78,33 @@ const selectedStudentId = ref(readSelectedStudentId());
 const selectedStudent = computed(
   () => home.value?.students.find((item) => item.id === selectedStudentId.value) ?? null,
 );
-const weekLessons = ref(0);
-const recentLessons = ref<LessonLite[]>([]);
-const lessonKindLabel: Record<string, string> = {
-  purchase: "购买",
-  consume: "消课",
-  adjust: "调整",
-  refund: "退课",
-};
+const summary = ref<StudentSummary | null>(null);
+const recentLessons = computed(() => summary.value?.lessons.filter((l) => l.kind === "consume").slice(0, 3) ?? []);
+let selection = 0;
+let lastPrompt = "";
+const tab = ref("首页");
+const tabs = ["首页", "学习", "课表", "我的"];
+const studentIndex = computed(() => home.value?.students.findIndex(s => s.id === selectedStudentId.value) ?? 0);
+const agenda = ref<ReturnType<typeof upcoming>>([]);
+const pendingBookings = ref(0);
+interface Observation { id: string; observed_at: string; content: string }
+const latestFeedback = ref<Observation>();
+const detailLoading = ref(false);
+const tasks = computed(() => (summary.value?.tasks ?? [])
+  .filter(t => t.task_status === "published" && ["pending", "returned"].includes(t.status))
+  .slice(0, 3).map(t => ({
+    ...t, note: [t.status === "returned" ? "待重交" : "待提交",
+      t.due_at ? localTime(new Date(t.due_at)) + " 截止" : "不限时"].join(" · "),
+  })));
 
-const phone = computed(() => home.value?.guardian.phone ?? "");
-const guardianName = computed(() =>
-  selectedStudent.value ? `${selectedStudent.value.name}家长` : "家长",
-);
-const greeting = computed(() => {
-  const hour = new Date().getHours();
-  if (hour < 6) return "夜深了";
-  if (hour < 11) return "早上好";
-  if (hour < 14) return "中午好";
-  if (hour < 18) return "下午好";
-  return "晚上好";
-});
+function switchChild(event: { detail: { value: string | number } }) {
+  const child = home.value?.students[Number(event.detail.value)];
+  if (child) void selectStudent(child.id);
+}
+
+function openTask(id: string) {
+  uni.navigateTo({ url: "/pages/portal/tasks/detail?id=" + encodeURIComponent(id) });
+}
 
 async function load(): Promise<void> {
   const token = uni.getStorageSync("hm_guardian_token") as string;
@@ -101,14 +112,13 @@ async function load(): Promise<void> {
     uni.reLaunch({ url: "/pages/guardian-login/index" });
     return;
   }
+  if (loading.value) return;
   loading.value = true;
+  selection++;
   errorText.value = "";
   try {
     home.value = await request<Home>("/api/v1/portal/home", "GET", undefined, "guardian");
-    selectedStudentId.value = resolveStudentId(home.value.students, selectedStudentId.value);
-    writeSelectedStudentId(selectedStudentId.value);
-    void loadWeekLessons();
-    void loadRecentLessons();
+    void selectStudent(resolveStudentId(home.value.students, readSelectedStudentId()));
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       uni.removeStorageSync("hm_guardian_token");
@@ -124,28 +134,22 @@ async function load(): Promise<void> {
 async function loadNotifications(): Promise<void> {
   if (!uni.getStorageSync("hm_guardian_token")) return;
   try {
-    const res = await request<{ items: NotificationItem[] }>("/api/v1/portal/notifications", "GET", undefined, "guardian");
-    const items = res.items || [];
-    unreadNotices.value = items.length;
-    if (items.length === 0) return;
-    const content = items.slice(0, 3).map((n) => n.title).join("\n");
+    const res = await request<{ items: NotificationItem[]; total: number }>("/api/v1/portal/notifications", "GET", undefined, "guardian");
+    unreadNotices.value = res.total;
+    const latest = res.items[0];
+    if (!latest || latest.id === lastPrompt) return;
+    lastPrompt = latest.id;
     uni.showModal({
-      title: `你有 ${items.length} 条新消息`,
-      content,
-      confirmText: "查看作业",
+      title: `你有 ${res.total} 条未读消息`,
+      content: res.items.slice(0, 3).map((n) => n.title).join("\n"),
+      confirmText: "查看消息",
       cancelText: "稍后",
-      success: async (r) => {
-        try {
-          await request("/api/v1/portal/notifications/read-all", "POST", {}, "guardian");
-          unreadNotices.value = 0;
-        } catch {
-          // 标记失败不阻断查看
-        }
-        if (r.confirm) goTasks();
+      success: (result) => {
+        if (result.confirm) goNotices();
       },
     });
   } catch {
-    // 通知属于增强能力，失败不打断门户
+    unreadNotices.value = 0;
   }
 }
 
@@ -241,58 +245,45 @@ function openStudent(id: string): void {
   uni.navigateTo({ url: `/pages/portal/student?id=${encodeURIComponent(id)}` });
 }
 
-function weekRange(): { from: string; to: string } {
-  const now = new Date();
-  const offset = (now.getDay() + 6) % 7;
-  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - offset);
-  const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
-  const fmt = (d: Date) =>
-    `${d.getFullYear()}-${`${d.getMonth() + 1}`.padStart(2, "0")}-${`${d.getDate()}`.padStart(2, "0")}`;
-  return { from: fmt(monday), to: fmt(sunday) };
-}
-
-async function loadWeekLessons(): Promise<void> {
-  if (!selectedStudentId.value) {
-    weekLessons.value = 0;
-    return;
-  }
-  const { from, to } = weekRange();
-  try {
-    const res = await request<{ items: unknown[] }>(
-      `/api/v1/portal/schedules?student_id=${encodeURIComponent(selectedStudentId.value)}&from=${from}&to=${to}`,
-      "GET",
-      undefined,
-      "guardian",
-    );
-    weekLessons.value = res.items.length;
-  } catch {
-    weekLessons.value = 0;
-  }
-}
-
-async function loadRecentLessons(): Promise<void> {
-  if (!selectedStudentId.value) {
-    recentLessons.value = [];
-    return;
-  }
-  try {
-    const res = await request<{ lessons: LessonLite[] }>(
-      `/api/v1/portal/students/${encodeURIComponent(selectedStudentId.value)}`,
-      "GET",
-      undefined,
-      "guardian",
-    );
-    recentLessons.value = (res.lessons || []).slice(0, 3);
-  } catch {
-    recentLessons.value = [];
-  }
-}
-
-function selectStudent(id: string): void {
+async function selectStudent(id: string): Promise<void> {
+  const version = ++selection;
   selectedStudentId.value = id;
   writeSelectedStudentId(id);
-  void loadWeekLessons();
-  void loadRecentLessons();
+  summary.value = null;
+  agenda.value = [];
+  pendingBookings.value = 0;
+  latestFeedback.value = undefined;
+  errorText.value = "";
+  detailLoading.value = Boolean(id);
+  if (!id) return;
+  const encoded = encodeURIComponent(id);
+  const now = new Date();
+  const get = <T,>(path: string) => request<T>("/api/v1/portal/" + path, "GET", undefined, "guardian");
+  try {
+    const [detail, lessons, bookings, observations] = await Promise.all([
+      get<StudentSummary>("students/" + encoded),
+      get<{ items: Lesson[] }>(`schedules?student_id=${encoded}&from=${dayKey(now)}&to=${dayKey(now, 13)}`),
+      get<{ items: Booking[] }>("bookings?student_id=" + encoded),
+      get<{ items: Observation[] }>("students/" + encoded + "/observations"),
+    ]);
+    if (version !== selection) return;
+    summary.value = detail;
+    agenda.value = upcoming(lessons.items, bookings.items, now);
+    pendingBookings.value = bookings.items.filter(b => b.status === "pending").length;
+    latestFeedback.value = observations.items[0];
+  } catch (err) {
+    if (version === selection) errorText.value = err instanceof ApiError ? err.message : "孩子信息加载失败";
+  } finally {
+    if (version === selection) detailLoading.value = false;
+  }
+}
+
+function goRecording(): void {
+  uni.navigateTo({ url: withStudent("/pages/portal/recording") });
+}
+
+function goReceipts(): void {
+  uni.navigateTo({ url: "/pages/portal/notices?tab=receipts" });
 }
 
 function withStudent(path: string): string {
@@ -308,8 +299,11 @@ function goArchive(): void {
   uni.navigateTo({ url: withStudent("/pages/portal/archive") });
 }
 
-function goBooking(): void {
-  uni.navigateTo({ url: withStudent("/pages/portal/booking") });
+function goBooking(date = "", focus = ""): void {
+  let url = withStudent("/pages/portal/booking");
+  if (date) url += "&date=" + encodeURIComponent(date);
+  if (focus) url += "&focus=" + encodeURIComponent(focus);
+  uni.navigateTo({ url });
 }
 
 function goMaterials(): void {
@@ -330,573 +324,74 @@ function goNotices(): void {
 </script>
 
 <template>
-  <view class="page">
-    <view class="hero">
-      <view class="hero-top">
-        <text class="hero-brand">鹤鸣作业本</text>
-        <text class="hero-exit" @click="logout">退出</text>
-      </view>
-      <text class="hero-greet">{{ greeting }}，{{ guardianName }}</text>
-      <text v-if="selectedStudent" class="hero-sub">
-        {{ selectedStudent.name }} · {{ gradeLabel(selectedStudent.grade) }}<text v-if="weekLessons"> · 本周 {{ weekLessons }} 节课</text>
-      </text>
-      <text v-else class="hero-sub">绑定孩子后，这里会显示他的作业与课时</text>
-      <view v-if="home && home.students.length > 1" class="switch">
-        <view
-          v-for="student in home.students"
-          :key="student.id"
-          class="switch-chip"
-          :class="{ on: student.id === selectedStudentId }"
-          @tap="selectStudent(student.id)"
-        >
-          {{ student.name }}
-        </view>
-      </view>
-    </view>
-
-    <view v-if="errorText" class="error">{{ errorText }}</view>
-    <view v-else-if="loading && !home" class="hint">正在加载…</view>
-
-    <template v-if="home">
-      <view v-if="!home.students.length" class="empty">
-        <text class="empty-title">还没有绑定孩子</text>
-        <text class="empty-hint">输入老师给的 6 位绑定码，就能看到作业、课时和课表。</text>
-        <button class="empty-btn" @tap="goAddStudent">添加学员</button>
+  <view class="hm-root">
+    <view v-if="loading && !home" class="hm-state">正在加载…</view>
+    <view v-else-if="errorText" class="hm-state hm-retry" @tap="load">{{ errorText }} · 重试</view>
+    <template v-else-if="home">
+      <view class="hm-head">
+        <picker v-if="selectedStudent && tab !== '我的'" class="hm-title" :range="home.students" range-key="name"
+          :value="studentIndex" :disabled="home.students.length < 2" @change="switchChild">
+          {{ selectedStudent.name }} <wd-icon v-if="home.students.length > 1" name="arrow-down" size="16px" />
+          <text class="hm-meta">{{ gradeLabel(selectedStudent.grade) }} {{ selectedStudent.school }}</text>
+        </picker>
+        <view v-else class="hm-title">{{ home.guardian.name || "家长" }}</view>
+        <view class="hm-link" @tap="goNotices"><wd-icon name="notification" /> 消息 {{ unreadNotices || "" }}</view>
       </view>
 
+      <template v-if="tab === '我的'">
+        <view class="hm-section">家庭</view>
+        <HmRow v-for="child in home.students" :key="child.id" :title="child.name" note="学情与课时流水" @open="openStudent(child.id)" />
+        <HmRow title="添加孩子" icon="user-add" @open="goAddStudent" />
+        <view class="hm-section">账号与提醒</view>
+        <HmRow title="通知回执" :value="home.pending_receipts" @open="goReceipts" />
+        <HmRow v-if="reminderAvailable" title="微信作业提醒" :note="subscribing ? '正在开启…' : '剩余 ' + reminderRemaining + ' 次'" @open="enableReminders" />
+        <HmRow title="修改密码" @open="goPassword" />
+        <button class="hm-exit" @tap="logout">退出登录</button>
+      </template>
+      <template v-else-if="!selectedStudent">
+        <view class="hm-state">还没有绑定孩子</view>
+        <HmRow title="添加孩子" note="使用老师提供的 6 位绑定码" @open="goAddStudent" />
+      </template>
+      <template v-else-if="tab === '学习'">
+        <view class="hm-section">作业与练习</view>
+        <HmRow title="任务与重交" icon="edit" :value="summary?.pending_tasks" @open="goTasks" />
+        <HmRow title="作业档案与对比" icon="folder" @open="goArchive" />
+        <HmRow title="录播练习" icon="read" note="提交练习、查看反馈" @open="goRecording" />
+        <view class="hm-section">学习记录</view>
+        <HmRow title="学情反馈与课时流水" @open="openStudent(selectedStudentId)" />
+        <HmRow title="学习资料" note="家庭共享" @open="goMaterials" />
+      </template>
       <template v-else>
-        <view class="child" @tap="selectedStudentId && openStudent(selectedStudentId)">
-          <view class="child-main">
-            <text class="child-name">{{ selectedStudent?.name }}</text>
-            <text class="child-meta">
-              {{ selectedStudent ? gradeLabel(selectedStudent.grade) : "" }} ·
-              {{ selectedStudent?.school || "未填学校" }}
-            </text>
-            <text class="child-link">查看学习档案 ›</text>
-          </view>
-          <view class="child-side">
-            <text class="child-hours" :class="{ warn: home.balance_hours <= 2 }">{{ home.balance_hours }}</text>
-            <text class="child-hours-label">剩余课时</text>
-          </view>
-        </view>
-
-        <view class="section-head">
-          <text class="section-title">今天要做</text>
-          <text class="section-hint">点一下直接处理</text>
-        </view>
-        <view class="todo-grid">
-          <view class="todo" @tap="goTasks">
-            <text class="todo-num" :class="{ hot: home.pending_tasks > 0 }">{{ home.pending_tasks }}</text>
-            <text class="todo-label">待交作业</text>
-            <text class="todo-sub">提交后老师会批改</text>
-          </view>
-          <view class="todo" @tap="goNotices">
-            <text class="todo-num" :class="{ hot: home.pending_receipts > 0 }">{{ home.pending_receipts }}</text>
-            <text class="todo-label">待确认回执</text>
-            <text class="todo-sub">老师通知需要确认</text>
-          </view>
-          <view class="todo" @tap="goBooking">
-            <text class="todo-num" :class="{ hot: home.upcoming_bookings > 0 }">{{ home.upcoming_bookings }}</text>
-            <text class="todo-label">待上预约</text>
-            <text class="todo-sub">本周 {{ weekLessons }} 节课</text>
-          </view>
-          <view class="todo" @tap="goNotices">
-            <text class="todo-num" :class="{ hot: unreadNotices > 0 }">{{ unreadNotices }}</text>
-            <text class="todo-label">未读消息</text>
-            <text class="todo-sub">作业反馈与老师通知</text>
-          </view>
-        </view>
-
-        <view v-if="recentLessons.length" class="recent">
-          <view class="recent-head">
-            <text class="recent-title">最近消课</text>
-            <text class="recent-more" @tap="selectedStudentId && openStudent(selectedStudentId)">全部记录 ›</text>
-          </view>
-          <view v-for="item in recentLessons.slice(0, 3)" :key="item.id" class="recent-row">
-            <view class="recent-main">
-              <text class="recent-name">{{ lessonKindLabel[item.kind] || item.kind }}{{ item.note ? ` · ${item.note}` : "" }}</text>
-              <text class="recent-sub">{{ item.created_at.slice(0, 10) }} · 余额 {{ item.balance_after }}</text>
-            </view>
-            <text class="recent-delta">{{ item.delta_hours > 0 ? "+" : "" }}{{ item.delta_hours }}</text>
-          </view>
-        </view>
-
-        <view class="section-head">
-          <text class="section-title">常用功能</text>
-          <text class="section-hint">家长端</text>
-        </view>
-        <view class="quick-grid">
-          <button class="quick" @click="goTasks"><text class="quick-name">我的任务</text><text class="quick-sub">作业与录播练习</text></button>
-          <button class="quick" @click="goBooking"><text class="quick-name">我的课表</text><text class="quick-sub">本周课程安排</text></button>
-          <button class="quick" @click="goMaterials"><text class="quick-name">学习资料</text><text class="quick-sub">讲义与真题</text></button>
-          <button class="quick" @click="goArchive"><text class="quick-name">作业档案</text><text class="quick-sub">成绩与老师评语</text></button>
-          <view class="quick-cell">
-            <button class="quick" @click="goNotices"><text class="quick-name">消息中心</text><text class="quick-sub">通知与回执</text></button>
-            <text v-if="unreadNotices" class="quick-dot">{{ unreadNotices > 99 ? "99+" : unreadNotices }}</text>
-          </view>
-          <button class="quick" @click="goAddStudent"><text class="quick-name">添加学员</text><text class="quick-sub">双胞胎可绑定多个</text></button>
-        </view>
-
-        <view v-if="reminderAvailable" class="reminder">
-          <view class="reminder-text">
-            <text class="reminder-title">微信提醒</text>
-            <text class="reminder-hint">{{
-              reminderRemaining > 0
-                ? `已开启 ${reminderRemaining} 次，作业批改会通知你`
-                : "开启后作业发布、批改会收到服务通知"
-            }}</text>
-          </view>
-          <button class="reminder-btn" :disabled="subscribing" :loading="subscribing" @click="enableReminders">
-            {{ reminderRemaining > 0 ? "再开一次" : "开启" }}
-          </button>
-        </view>
-
-        <view class="foot">
-          <text class="foot-link" @tap="goPassword">账号与安全</text>
-          <text class="foot-phone">{{ phone }}</text>
-        </view>
+        <template v-if="tab === '课表'">
+          <view class="hm-section">课程安排</view>
+          <HmRow title="老师排课" icon="calendar" note="只读周课表与课堂表现" @open="goBooking(dayKey(new Date()))" />
+          <HmRow title="自主预约" icon="time" :note="pendingBookings + ' 条待审核'" @open="goBooking()" />
+        </template>
+        <view v-if="detailLoading" class="hm-state">正在同步学习记录…</view>
+        <template v-else-if="summary">
+          <template v-if="tab === '首页'">
+            <view class="hm-section">今日待办</view>
+            <HmRow title="待交作业" icon="edit" :value="summary.pending_tasks" @open="goTasks" />
+            <HmRow v-for="task in tasks" :key="task.id" :title="task.title" :note="task.note" @open="openTask(task.id)" />
+            <HmRow title="待确认回执" icon="list" :value="home.pending_receipts" @open="goReceipts" />
+          </template>
+          <view class="hm-section">{{ tab === '首页' ? '下一节课' : '未来 14 天' }}</view>
+          <HmRow v-for="item in agenda.slice(0, tab === '首页' ? 1 : agenda.length)" :key="item.id"
+            :title="item.time + '  ' + item.title" :note="item.source" @open="goBooking(item.date, item.id)" />
+          <view v-if="!agenda.length" class="hm-state">未来 14 天暂无已确认课程</view>
+          <HmRow title="待上预约" :value="summary.upcoming_bookings" @open="goBooking()" />
+          <template v-if="tab === '首页'">
+            <view class="hm-section">最近反馈</view>
+            <HmRow :title="latestFeedback?.content.slice(0, 80) || '暂无学情反馈'" :note="latestFeedback?.observed_at.slice(0, 10)"
+              @open="openStudent(selectedStudentId)" />
+            <view class="hm-section">课时记录</view>
+            <HmRow title="剩余课时" :value="summary.balance_hours" @open="openStudent(selectedStudentId)" />
+            <HmRow v-for="item in recentLessons" :key="item.id" :title="item.note || '消课'" :note="item.created_at.slice(0, 10)"
+              :value="item.delta_hours" @open="openStudent(selectedStudentId)" />
+          </template>
+        </template>
       </template>
     </template>
+    <HmTabs :items="tabs" :active="tab" @change="tab = $event" />
   </view>
 </template>
-
-<style lang="scss" scoped>
-@import "@/styles/tokens.scss";
-
-.page {
-  box-sizing: border-box;
-  min-height: 100vh;
-  padding: 24rpx 24rpx calc(48rpx + env(safe-area-inset-bottom));
-  background: $hm-bg;
-}
-
-.hero {
-  padding: 28rpx 28rpx 30rpx;
-  border-radius: 24rpx;
-  background: linear-gradient(135deg, #0b2f2b 0%, #145a51 100%);
-  color: #ffffff;
-}
-
-.hero-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.hero-brand {
-  font-size: 22rpx;
-  letter-spacing: 3rpx;
-  color: rgba(255, 255, 255, 0.62);
-}
-
-.hero-exit {
-  font-size: 23rpx;
-  color: rgba(255, 255, 255, 0.78);
-}
-
-.hero-greet {
-  display: block;
-  margin-top: 26rpx;
-  font-size: 42rpx;
-  line-height: 1.25;
-  font-weight: 700;
-  letter-spacing: 1rpx;
-}
-
-.hero-sub {
-  display: block;
-  margin-top: 10rpx;
-  font-size: 23rpx;
-  line-height: 1.5;
-  color: rgba(255, 255, 255, 0.72);
-}
-
-.switch {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10rpx;
-  margin-top: 22rpx;
-}
-
-.switch-chip {
-  padding: 8rpx 20rpx;
-  border: 1rpx solid rgba(255, 255, 255, 0.2);
-  border-radius: 999rpx;
-  font-size: 22rpx;
-  color: rgba(255, 255, 255, 0.82);
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.switch-chip.on {
-  background: #ffffff;
-  border-color: #ffffff;
-  color: $hm-primary-strong;
-  font-weight: 600;
-}
-
-.child {
-  display: flex;
-  align-items: center;
-  gap: 18rpx;
-  margin-top: 20rpx;
-  padding: 26rpx;
-  border: 1rpx solid $hm-line;
-  border-radius: 20rpx;
-  background: $hm-surface;
-}
-
-.child-main {
-  flex: 1;
-  min-width: 0;
-}
-
-.child-name {
-  display: block;
-  font-size: 34rpx;
-  font-weight: 700;
-  color: $hm-ink-2;
-}
-
-.child-meta {
-  display: block;
-  margin-top: 8rpx;
-  font-size: 22rpx;
-  color: $hm-muted-2;
-}
-
-.child-link {
-  display: block;
-  margin-top: 12rpx;
-  font-size: 22rpx;
-  color: $hm-primary;
-}
-
-.child-side {
-  flex-shrink: 0;
-  padding-left: 22rpx;
-  border-left: 1rpx solid $hm-line;
-  text-align: center;
-}
-
-.child-hours {
-  display: block;
-  font-family: $hm-serif;
-  font-size: 46rpx;
-  line-height: 1;
-  font-weight: 700;
-  color: $hm-primary;
-}
-
-.child-hours.warn {
-  color: $hm-danger;
-}
-
-.child-hours-label {
-  display: block;
-  margin-top: 8rpx;
-  font-size: 20rpx;
-  color: $hm-muted-2;
-}
-
-.section-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin: 30rpx 6rpx 14rpx;
-}
-
-.section-title {
-  font-size: 28rpx;
-  font-weight: 700;
-  color: $hm-ink-2;
-}
-
-.section-hint {
-  font-size: 21rpx;
-  color: $hm-muted-2;
-}
-
-.todo-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 16rpx;
-}
-
-.todo {
-  padding: 22rpx;
-  border: 1rpx solid $hm-line;
-  border-radius: 20rpx;
-  background: $hm-surface;
-}
-
-.todo-num {
-  display: block;
-  font-family: $hm-serif;
-  font-size: 46rpx;
-  line-height: 1;
-  font-weight: 700;
-  color: $hm-ink-2;
-  font-variant-numeric: tabular-nums;
-}
-
-.todo-num.hot {
-  color: #c2410c;
-}
-
-.todo-label {
-  display: block;
-  margin-top: 10rpx;
-  font-size: 25rpx;
-  font-weight: 600;
-  color: $hm-ink-2;
-}
-
-.todo-sub {
-  display: block;
-  margin-top: 4rpx;
-  font-size: 20rpx;
-  line-height: 1.4;
-  color: $hm-muted-2;
-}
-
-.recent {
-  margin-top: 24rpx;
-  padding: 0 24rpx;
-  border: 1rpx solid $hm-line;
-  border-radius: 20rpx;
-  background: $hm-surface;
-}
-
-.recent-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 22rpx 0;
-  border-bottom: 1rpx solid $hm-line;
-}
-
-.recent-title {
-  font-size: 26rpx;
-  font-weight: 600;
-  color: $hm-ink-2;
-}
-
-.recent-more {
-  font-size: 21rpx;
-  color: $hm-primary;
-}
-
-.recent-row {
-  display: flex;
-  align-items: center;
-  gap: 16rpx;
-  padding: 18rpx 0;
-  border-bottom: 1rpx solid $hm-line;
-}
-
-.recent-row:last-child {
-  border-bottom: none;
-}
-
-.recent-main {
-  flex: 1;
-  min-width: 0;
-}
-
-.recent-name {
-  display: block;
-  font-size: 24rpx;
-  color: $hm-ink-2;
-}
-
-.recent-sub {
-  display: block;
-  margin-top: 5rpx;
-  font-size: 20rpx;
-  color: $hm-muted-2;
-}
-
-.recent-delta {
-  flex-shrink: 0;
-  font-family: $hm-serif;
-  font-size: 28rpx;
-  font-weight: 700;
-  color: $hm-primary;
-}
-
-.quick-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 14rpx;
-}
-
-.quick {
-  box-sizing: border-box;
-  width: 100%;
-  margin: 0;
-  padding: 20rpx 22rpx;
-  border: 1rpx solid $hm-line;
-  border-radius: 18rpx;
-  background: $hm-surface;
-  text-align: left;
-  line-height: 1.3;
-}
-
-.quick::after {
-  border: none;
-}
-
-.quick-name {
-  display: block;
-  font-size: 25rpx;
-  font-weight: 600;
-  color: $hm-ink-2;
-}
-
-.quick-sub {
-  display: block;
-  margin-top: 5rpx;
-  font-size: 20rpx;
-  color: $hm-muted-2;
-}
-
-.quick-cell {
-  position: relative;
-}
-
-.quick-dot {
-  position: absolute;
-  top: 12rpx;
-  right: 14rpx;
-  min-width: 30rpx;
-  height: 30rpx;
-  padding: 0 8rpx;
-  border-radius: 999rpx;
-  background: $hm-danger;
-  color: #ffffff;
-  font-size: 18rpx;
-  line-height: 30rpx;
-  text-align: center;
-}
-
-.reminder {
-  display: flex;
-  align-items: center;
-  gap: 18rpx;
-  margin-top: 24rpx;
-  padding: 22rpx;
-  border: 1rpx solid $hm-line;
-  border-radius: 20rpx;
-  background: $hm-surface;
-}
-
-.reminder-text {
-  flex: 1;
-  min-width: 0;
-}
-
-.reminder-title {
-  display: block;
-  font-size: 25rpx;
-  font-weight: 600;
-  color: $hm-ink-2;
-}
-
-.reminder-hint {
-  display: block;
-  margin-top: 4rpx;
-  font-size: 20rpx;
-  line-height: 1.45;
-  color: $hm-muted-2;
-}
-
-.reminder-btn {
-  flex-shrink: 0;
-  width: 160rpx;
-  height: 64rpx;
-  margin: 0;
-  padding: 0;
-  border-radius: 999rpx;
-  background: $hm-primary;
-  color: #ffffff;
-  font-size: 23rpx;
-  line-height: 64rpx;
-}
-
-.reminder-btn::after {
-  border: none;
-}
-
-.foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 28rpx;
-  padding: 0 8rpx;
-  font-size: 20rpx;
-  color: $hm-muted-2;
-}
-
-.foot-link {
-  color: $hm-muted-2;
-}
-
-.foot-phone {
-  font-variant-numeric: tabular-nums;
-}
-
-.error {
-  margin-top: 20rpx;
-  padding: 20rpx 24rpx;
-  border-radius: 16rpx;
-  background: #fef2f2;
-  color: #b91c1c;
-  font-size: 23rpx;
-  line-height: 1.5;
-}
-
-.hint {
-  padding: 100rpx 0;
-  text-align: center;
-  font-size: 24rpx;
-  color: $hm-muted-2;
-}
-
-.empty {
-  margin-top: 20rpx;
-  padding: 48rpx 32rpx;
-  border: 1rpx solid $hm-line;
-  border-radius: 20rpx;
-  background: $hm-surface;
-  text-align: center;
-}
-
-.empty-title {
-  display: block;
-  font-size: 30rpx;
-  font-weight: 700;
-  color: $hm-ink-2;
-}
-
-.empty-hint {
-  display: block;
-  margin-top: 12rpx;
-  font-size: 22rpx;
-  line-height: 1.6;
-  color: $hm-muted-2;
-}
-
-.empty-btn {
-  margin-top: 26rpx;
-  height: 76rpx;
-  border-radius: 999rpx;
-  background: $hm-primary;
-  color: #ffffff;
-  font-size: 25rpx;
-  line-height: 76rpx;
-}
-
-.empty-btn::after {
-  border: none;
-}
-</style>

@@ -125,6 +125,25 @@ func TestTaskCreateValidation(t *testing.T) {
 	}
 }
 
+func TestCanSubmitAssignment(t *testing.T) {
+	for _, tc := range []struct {
+		task, assignment string
+		want             bool
+	}{
+		{TaskPublished, AssignmentPending, true},
+		{TaskPublished, AssignmentReturned, true},
+		{TaskPublished, AssignmentSubmitted, false},
+		{TaskPublished, AssignmentReviewed, false},
+		{TaskClosed, AssignmentPending, false},
+		{TaskClosed, AssignmentReturned, false},
+		{TaskDraft, AssignmentPending, false},
+	} {
+		if got := CanSubmitAssignment(tc.task, tc.assignment); got != tc.want {
+			t.Errorf("CanSubmitAssignment(%q, %q) = %v, want %v", tc.task, tc.assignment, got, tc.want)
+		}
+	}
+}
+
 func TestDeleteAnyStatus(t *testing.T) {
 	repo := &fakeTaskRepo{task: &Task{ID: "t1", Status: TaskDraft}}
 	uc := NewTaskUsecase(repo)

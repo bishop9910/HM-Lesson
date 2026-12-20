@@ -105,6 +105,7 @@ type CreateScheduleInput struct {
 
 // UpdateScheduleInput 更新一节课；nil 表示不改该字段。
 type UpdateScheduleInput struct {
+	ConsumeBy       string // 仅由用例设置，与点名同事务扣课。
 	Course          *string
 	TeacherID       *string
 	Date            *string
@@ -139,8 +140,6 @@ type ScheduleRepo interface {
 	// HasConflict 判断同一学员，或同一老师在同一时段是否已有冲突课。
 	// 班课允许同一老师、同一课程名在同一时段给多名学员上课。
 	HasConflict(ctx context.Context, excludeID, studentID, teacherID, date, start, end, course string, classMode bool) (bool, error)
-	// ConsumeLesson 在“已到”时幂等扣 1 课时；余额不足/过期时不扣，返回原因。
-	ConsumeLesson(ctx context.Context, scheduleID, operatorID string) (*ScheduleConsume, error)
 	// ListCourseTypes 返回全部课程类型。
 	ListCourseTypes(ctx context.Context) ([]CourseType, error)
 	// GetCourseType 返回单个课程类型。
@@ -424,10 +423,12 @@ func (uc *ScheduleUsecase) Update(ctx context.Context, actor, id string, in Upda
 			return nil, ErrScheduleConflict
 		}
 	}
-	if in.Attendance != nil && *in.Attendance == "present" {
-		if _, err := uc.repo.ConsumeLesson(ctx, id, actor); err != nil {
-			return nil, err
+	in.ConsumeBy = ""
+	if in.Attendance != nil && *in.Attendance == AttendancePresent {
+		if actor == "" {
+			return nil, ErrForbidden
 		}
+		in.ConsumeBy = actor
 	}
 	if err := uc.repo.Update(ctx, id, in); err != nil {
 		return nil, err

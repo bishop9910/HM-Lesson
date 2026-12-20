@@ -142,6 +142,28 @@ func (r *lessonRepo) ApplyLedger(ctx context.Context, entry *biz.LedgerEntry) (*
 			}
 			return err
 		}
+		if entry.Type == biz.LedgerRefund && entry.RefType == "reversal" {
+			var delta float64
+			err := tx.Raw(`SELECT -delta_hours FROM lesson_ledger WHERE student_id=? AND id=? AND type='consume' FOR UPDATE`, entry.StudentID, entry.RefID).Row().Scan(&delta)
+			if errors.Is(err, sql.ErrNoRows) {
+				return biz.ErrInvalidLedger
+			}
+			if err != nil {
+				return err
+			}
+			var exists int
+			if err := tx.Raw("SELECT COUNT(*) FROM lesson_ledger WHERE student_id=? AND ref_type='reversal' AND ref_id=?", entry.StudentID, entry.RefID).Row().Scan(&exists); err != nil {
+				return err
+			}
+			if exists > 0 {
+				return nil
+			}
+			if delta <= 0 || delta > used {
+				return biz.ErrInvalidLedger
+			}
+			used = roundHours(used - delta)
+			entry.DeltaHours = delta
+		}
 		delta := roundHours(entry.DeltaHours)
 		balanceAfter := roundHours(balance + delta)
 		if balanceAfter < 0 {
@@ -173,6 +195,15 @@ func (r *lessonRepo) ApplyLedger(ctx context.Context, entry *biz.LedgerEntry) (*
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			entry.ID, entry.StudentID, entry.Type, delta, balanceAfter, entry.RefType,
 			nullString(entry.RefID), entry.Reason, entry.OperatorID, entry.OccurredAt).Error; err != nil {
+			return err
+		}
+		if entry.RefType == "reversal" {
+			if err := tx.Exec(`INSERT INTO audit_logs(id,actor_type,actor_id,action,target_type,target_id,after_summary)
+           VALUES (?,'staff',?,'lesson.reverse','lesson_ledger',?,JSON_OBJECT('refund_id',?,'hours',?,'reason',?))`, biz.NewID(), entry.OperatorID, entry.RefID, entry.ID, delta, entry.Reason).Error; err != nil {
+				return err
+			}
+		}
+		if err := notifyLowBalance(tx, entry.StudentID, balance, balanceAfter); err != nil {
 			return err
 		}
 		return tx.Exec(`UPDATE lesson_accounts SET purchased_hours = ?, used_hours = ?, balance_hours = ?,

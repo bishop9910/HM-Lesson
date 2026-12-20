@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { dayKey, type Lesson } from "@/utils/agenda";
 import { onLoad, onShow } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
 import { useSessionStore } from "@/stores/session";
@@ -102,6 +103,33 @@ const methods = [
 ];
 
 const session = useSessionStore();
+const canFollow = computed(() => session.isOwner && !session.isSystem);
+const attendance = ref<Lesson[]>([]);
+const balance = ref<number>();
+const overviewBusy = ref(false);
+const overviewError = ref("");
+const attendanceLabels: Record<string, string> = { present: "已到课", absent: "缺席", leave: "请假", pending: "未点名" };
+
+async function loadOverview() {
+  if (overviewBusy.value) return;
+  overviewBusy.value = true;
+  overviewError.value = "";
+  const now = new Date();
+  const id = encodeURIComponent(studentId.value);
+  try {
+    const [details, schedules] = await Promise.all([
+      request<{ account: { balance_hours: number } }>("/api/v1/lesson-accounts/" + id, "GET"),
+      request<{ items: Lesson[] }>(`/api/v1/schedules?student_id=${id}&from=${dayKey(now, -29)}&to=${dayKey(now)}`, "GET"),
+    ]);
+    balance.value = details.account.balance_hours;
+    attendance.value = schedules.items.slice().reverse();
+  } catch (err) {
+    overviewError.value = err instanceof ApiError ? err.message : "课时或出勤加载失败";
+  } finally {
+    overviewBusy.value = false;
+  }
+}
+
 const studentId = ref("");
 const student = ref<Student | null>(null);
 const follows = ref<FollowUp[]>([]);
@@ -186,7 +214,8 @@ async function load(): Promise<void> {
     student.value = res.student;
     follows.value = res.follow_ups;
     void loadGuardians();
-    if (observations.value.length === 0) void loadLearning("observations");
+    void loadOverview();
+    void loadLearning(learnTab.value);
   } catch (err) {
     errorText.value = err instanceof ApiError ? err.message : "加载失败";
   } finally {
@@ -528,7 +557,7 @@ async function deleteStudent(): Promise<void> {
 
 <template>
   <view class="page">
-    <view v-if="errorText" class="error">{{ errorText }}</view>
+    <view v-if="errorText" class="error" @tap="load">{{ errorText }} · 重试</view>
     <view v-else-if="loading && !student" class="hint">正在加载…</view>
 
     <template v-if="student">
@@ -546,6 +575,21 @@ async function deleteStudent(): Promise<void> {
       </view>
 
       <view class="section">
+        <view class="section-head">
+          <text class="section-title">近 30 天出勤</text>
+          <text v-if="!overviewBusy && !overviewError">剩余 {{ balance }} 课时</text>
+        </view>
+        <view v-if="overviewBusy" class="hint">加载中…</view>
+        <view v-else-if="overviewError" class="hm-retry" @tap="loadOverview">{{ overviewError }} · 重试</view>
+        <view v-else-if="!attendance.length" class="hint">暂无排课记录</view>
+        <scroll-view v-else scroll-y class="attendance">
+          <view v-for="lesson in attendance" :key="lesson.id" class="archive-row">
+            <text>{{ lesson.date.slice(5) }} {{ lesson.start_time }} · {{ lesson.course }}</text>
+            <text>{{ attendanceLabels[lesson.attendance] || lesson.attendance }}</text>
+          </view>
+        </scroll-view>
+      </view>
+      <view v-if="session.isOwner" class="section">
         <text class="section-title">状态</text>
         <view class="status-row">
           <button
@@ -562,19 +606,19 @@ async function deleteStudent(): Promise<void> {
       <view class="section">
         <view class="section-head">
           <text class="section-title">档案</text>
-          <text class="link" @click="openEdit">编辑</text>
+          <text v-if="session.isOwner" class="link" @click="openEdit">编辑</text>
         </view>
         <view class="archive-row">
           <text class="archive-label">标签</text>
           <text class="archive-value">{{ student.tags.length ? student.tags.join("、") : "未设置" }}</text>
         </view>
-        <view class="archive-row">
+        <view v-if="canFollow" class="archive-row">
           <text class="archive-label">下次回访</text>
           <text class="archive-value">{{ student.next_follow_up_at?.slice(0, 10) || "未设置" }}</text>
         </view>
       </view>
 
-      <view class="section">
+      <view v-if="canFollow" class="section">
         <view class="section-head">
           <text class="section-title">跟进记录</text>
           <text v-if="session.isOwner" class="link" @click="openFollow">+ 新增</text>
@@ -795,11 +839,12 @@ async function deleteStudent(): Promise<void> {
 
 .hero {
   padding: 28rpx;
-  border-radius: 28rpx;
-  background: linear-gradient(135deg, #0f766e, #134e4a);
-  color: #f0fdfa;
+  border-radius: $hm-radius;
+  background: $hm-surface;
+  color: $hm-text;
 }
 
+.attendance { max-height: 176px; font-size: $hm-caption; }
 .hero-top {
   display: flex;
   align-items: center;
@@ -815,7 +860,7 @@ async function deleteStudent(): Promise<void> {
   padding: 6rpx 16rpx;
   border-radius: 20rpx;
   font-size: 22rpx;
-  background: rgba(240, 253, 250, 0.18);
+  background: $hm-selected;
 }
 
 .meta {

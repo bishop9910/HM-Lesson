@@ -1,6 +1,6 @@
 # 数据模型 · HM-Lesson
 
-> 当前迁移 18 个（`backend/migrations/000001`~`000018`），MySQL 5.7.18。本文给出**表清单、关键字段与约束口径**；精确 DDL 以迁移文件为准。
+> 当前迁移 20 组（`backend/migrations/000001`~`000020`），MySQL 5.7.18。本文给出**表清单、关键字段与约束口径**；精确 DDL 以迁移文件为准。
 > 约定：ID 为 UUIDv7 `char(36)`；时间 UTC；枚举用 `varchar + CHECK`（MySQL 5.7 不执行 CHECK，校验在 Go 侧）；JSON 列写入用 `string(bytes)`，空数组写 `"[]"`；需要默认时间的表显式写 `NOW(3)`。
 
 ## 1. 迁移与方言
@@ -33,6 +33,7 @@
 | `follow_ups` | id, student_id, content, next_follow_up_at, created_by | 仅 owner |
 | `student_observations` | id, student_id, observed_at, category, content, visible_to_guardian, created_by | 学情时间线 |
 | `recording_services` | id, student_id, name, start_at, end_at, note, created_by | 录播服务期，独立于课时 |
+| `recording_submissions` | id, student_id, status | 录播练习自主提交，状态为 pending、reviewed、returned，不关联任务或课时扣减 |
 
 ### 2.3 任务与作业
 
@@ -46,16 +47,16 @@
 
 ### 2.4 预约、课时与排课
 
-> 第一版至今：家长自助预约未启用，`slots`/`bookings` 停写、只读；排课以 `course_schedules` 为准。
+> ADR-048 已恢复 `slots`/`bookings` 写入。审核通过不自动写入 `course_schedules`。两套记录分别关联消课流水，跨路径消课在锁定学员账户后校验重叠。冲正通过 `lesson_ledger.type=refund`、`ref_type=reversal`、`ref_id=原消课流水 ID` 关联，同事务更新缓存和 `audit_logs`。沿用 20 组迁移，详见 ADR-049。
 
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
 | `slots` | id, staff_id, start_at, end_at, status(open/locked/completed/cancelled), note | 老师开放时段 |
-| `bookings` | id, slot_id, student_id, guardian_id, status(pending/approved/rejected/cancelled), attendance, active_flag, completed_at | `active_flag` 生成列 + UNIQUE 防重复 |
+| `bookings` | id, slot_id, student_id, guardian_id, status(pending/approved/rejected/completed/cancelled/no_show), attendance, active_flag, lesson_ledger_id, completed_at | `active_flag` 生成列 + UNIQUE 防重复 |
 | `lesson_accounts` | student_id(主键), purchased_hours, used_hours, balance_hours, valid_until, status | 无独立 id |
-| `lesson_ledger` | id, student_id, type(purchase/consume/adjust/refund), delta_hours, balance_after, reason, ref_type, ref_id, created_by | 只追加，余额由流水推导 |
+| `lesson_ledger` | id, student_id, type(purchase/consume/adjust/refund), delta_hours, balance_after, reason, ref_type, ref_id, operator_id | 只追加，余额由流水推导 |
 | `course_schedules` | id, student_id, course, teacher_id, schedule_date, start_time, end_time, room, color, attendance, rating, note, photos, homework, extra_attendance, lesson_ledger_id, consumed_at, status | 排课表；点名扣课时幂等 |
-| `course_types` | id, name, mode, sort_order, created_by, created_at | 排课课程类型字典；`mode` 为 `one_on_one`/`class`，班课允许同老师同时段同课程多学员；owner 维护，删除后历史排课保留课程名并显示未知 |
+| `course_types` | id, name, mode, sort_order, created_by, created_at | 排课课程类型字典；`mode` 为 `one_on_one`/`class`，班课允许同老师同时段同课程同年级多学员；owner 维护，删除后历史排课保留课程名并显示未知 |
 
 ### 2.5 资料与通知
 
@@ -68,7 +69,7 @@
 | `material_download_logs` | id, material_id, guardian_id, student_id, created_at | 下载审计 |
 | `notices` | id, title, content, audience_type, audience, status, created_by, published_at | |
 | `notice_receipts` | notice_id, guardian_id, status, confirmed_at | 回执 |
-| `notifications` | id, guardian_id, kind, title, body, ref_type, ref_id, read_at | 家长站内通知 |
+| `notifications` | id, guardian_id, student_id, kind, title, body, ref_type, ref_id, read_at | 家长站内通知 |
 | `staff_notifications` | id, staff_id, student_id, kind, title, body, ref_type, ref_id, read_at | 教师站内通知 |
 | `subscription_grants` | guardian_id, template_key, remaining, last_requested_at | 微信一次性授权额度 |
 | `notification_deliveries` | guardian_id, template_key, payload, status, attempts, next_attempt_at, last_error, sent_at | 投递队列 |

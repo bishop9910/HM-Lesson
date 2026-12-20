@@ -309,7 +309,7 @@ func scanAssignment(row interface{ Scan(...any) error }) (*biz.TaskAssignment, e
 	var reviewRaw []byte
 	var taskFileRaw []byte
 	if err := row.Scan(&a.ID, &a.TaskID, &a.TaskTitle, &a.TaskType, &a.CourseType, &a.TaskDesc, &taskFileRaw, &a.StudentID, &a.StudentName,
-		&a.Status, &due, &submitted, &reviewed, &score, &a.Comment, &a.ReturnReason, &reviewRaw, &a.CreatedAt); err != nil {
+		&a.Status, &a.TaskStatus, &due, &submitted, &reviewed, &score, &a.Comment, &a.ReturnReason, &reviewRaw, &a.CreatedAt); err != nil {
 		return nil, err
 	}
 	a.TaskFiles = decodeFileIDs(taskFileRaw)
@@ -339,7 +339,7 @@ func scanAssignment(row interface{ Scan(...any) error }) (*biz.TaskAssignment, e
 }
 
 const assignmentSelect = `
-SELECT a.id,a.task_id,t.title,t.type,t.course_type,t.description,t.file_ids,a.student_id,s.name,a.status,t.due_at,
+SELECT a.id,a.task_id,t.title,t.type,t.course_type,t.description,t.file_ids,a.student_id,s.name,a.status,t.status,t.due_at,
  a.submitted_at,a.reviewed_at,a.score,a.comment,a.return_reason,a.review_file_ids,a.created_at
 FROM task_assignments a
 JOIN tasks t ON t.id=a.task_id
@@ -561,7 +561,7 @@ WHERE a.id=?`, assignmentID).Scan(&info).Error; err != nil {
 }
 
 func (r *TaskRepo) portalAssignments(ctx context.Context, guardianID, extra string, args ...any) ([]biz.TaskAssignment, error) {
-	where := ` WHERE sg.guardian_id=? AND g.status='active'`
+	where := ` WHERE sg.guardian_id=? AND g.status='active' AND s.archived_at IS NULL`
 	baseArgs := []any{guardianID}
 	if extra != "" {
 		where += " AND " + extra
@@ -640,22 +640,23 @@ WHERE assignment_id=? ORDER BY version`, assignmentID).Rows()
 func (r *TaskRepo) Submit(ctx context.Context, guardianID, assignmentID, text string, fileIDs []string) (*biz.Submission, error) {
 	var sub *biz.Submission
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var status string
+		var status, taskStatus string
 		var due sql.NullTime
 		err := tx.Raw(`
-SELECT a.status,t.due_at FROM task_assignments a
+SELECT a.status,t.status,t.due_at FROM task_assignments a
 JOIN tasks t ON t.id=a.task_id
 JOIN student_guardians sg ON sg.student_id=a.student_id
 JOIN guardians g ON g.id=sg.guardian_id
+JOIN students s ON s.id=a.student_id AND s.archived_at IS NULL
 WHERE a.id=? AND sg.guardian_id=? AND g.status='active'
-FOR UPDATE`, assignmentID, guardianID).Row().Scan(&status, &due)
+FOR UPDATE`, assignmentID, guardianID).Row().Scan(&status, &taskStatus, &due)
 		if err == sql.ErrNoRows {
 			return biz.ErrAssignmentNotFound
 		}
 		if err != nil {
 			return err
 		}
-		if status != biz.AssignmentPending && status != biz.AssignmentReturned {
+		if !biz.CanSubmitAssignment(taskStatus, status) {
 			return biz.ErrTaskState
 		}
 		var next int

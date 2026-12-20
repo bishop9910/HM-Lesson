@@ -95,7 +95,7 @@ type BookingRepo interface {
 	CancelSlot(ctx context.Context, slotID string) error
 	ListBookings(ctx context.Context, status string, from, to *time.Time) ([]Booking, error)
 	PortalSlots(ctx context.Context, guardianID string, now time.Time) ([]Slot, error)
-	PortalBookings(ctx context.Context, guardianID string, now time.Time) ([]Booking, error)
+	PortalBookings(ctx context.Context, guardianID, studentID string) ([]Booking, error)
 	// CreateBooking 事务内校验归属/余额/时段/重叠，并把时段置 locked；唯一约束冲突返回 ErrSlotTaken。
 	CreateBooking(ctx context.Context, booking *Booking, minBalance float64) error
 	ApproveBooking(ctx context.Context, bookingID, staffID, note string) error
@@ -200,8 +200,8 @@ func (uc *BookingUsecase) PortalSlots(ctx context.Context, guardianID string) ([
 }
 
 // PortalBookings 返回家长的预约记录。
-func (uc *BookingUsecase) PortalBookings(ctx context.Context, guardianID string) ([]Booking, error) {
-	return uc.repo.PortalBookings(ctx, guardianID, uc.now())
+func (uc *BookingUsecase) PortalBookings(ctx context.Context, guardianID, studentID string) ([]Booking, error) {
+	return uc.repo.PortalBookings(ctx, guardianID, strings.TrimSpace(studentID))
 }
 
 // SubmitBooking 家长提交预约：提交即锁时段，余额 ≤0 禁止提交（需求 §3.3.2）。

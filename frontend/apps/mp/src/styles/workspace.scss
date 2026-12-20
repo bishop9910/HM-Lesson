@@ -1,0 +1,48 @@
+@use "./tokens.scss" as *;
+
+.hm-root {
+  min-height: 100vh;
+  box-sizing: border-box;
+  padding-bottom: calc(80px + env(safe-area-inset-bottom));
+  font-size: $hm-body;
+  line-height: 1.45;
+  word-break: break-all;
+}
+.hm-head, .hm-actions, .hm-filters {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px $hm-inset;
+  background: $hm-surface;
+}
+.hm-head { justify-content: space-between; }
+.hm-title { font-size: $hm-heading; font-weight: 600; min-width: 0; }
+.hm-meta { display: block; color: $hm-subtle; font-size: $hm-caption; }
+.hm-link { flex-shrink: 0; color: $hm-primary; line-height: 44px; }
+.hm-section { padding: 20px $hm-inset 8px; color: $hm-subtle; font-size: 14px; font-weight: 600; }
+.hm-state { padding: 20px $hm-inset; text-align: center; color: $hm-subtle; background: $hm-surface; }
+.hm-retry { color: $hm-primary; }
+.hm-actions { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+.hm-primary, .hm-secondary {
+  flex: 1;
+  min-height: 44px;
+  font-size: $hm-body;
+  line-height: 44px;
+  border-radius: $hm-radius;
+  color: $hm-surface;
+  background: $hm-primary;
+}
+.hm-secondary { background: $hm-selected; color: $hm-primary-strong; }
+.hm-primary::after, .hm-secondary::after { border: 0; }
+.hm-filters { flex-wrap: wrap; gap: 8px; }
+.hm-field {
+  flex: 1;
+  min-width: 0;
+  background: $hm-bg;
+  padding: 10px 12px;
+  font-size: 14px;
+  border-radius: $hm-radius;
+}
+.hm-field.active { background: $hm-selected; color: $hm-primary; }
+.hm-exit { margin-top: $hm-space; background: $hm-surface; color: $hm-danger; font-size: $hm-body; }
+.hm-exit::after { border: 0; }

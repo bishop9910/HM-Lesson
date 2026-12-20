@@ -1,4 +1,4 @@
-import { PAGE_LOADING_ENABLED } from "@/config/page-loading";
+import { PAGE_LOADING_ENABLED } from "../config/page-loading";
 
 const LOADING_ROUTE = "/pages/loading/index";
 const SKIP_PARAM = "hm_skip_loading=1";
@@ -18,7 +18,20 @@ function appendSkip(url: string): string {
  * 加载页自己跳转时带 hm_skip_loading=1，避免再次被拦截成死循环。
  */
 export function installPageLoading(): void {
-  if (!PAGE_LOADING_ENABLED) return;
+  if (!PAGE_LOADING_ENABLED) {
+    // 同一次页面推入期间拦截连点，不影响返回、重定向和登录失效跳转。
+    let pushing = false;
+    uni.addInterceptor("navigateTo", {
+      invoke() {
+        if (pushing) return false;
+        pushing = true;
+      },
+      complete() {
+        pushing = false;
+      },
+    });
+    return;
+  }
 
   for (const method of NAV_METHODS) {
     uni.addInterceptor(method, {

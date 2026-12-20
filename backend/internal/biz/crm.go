@@ -148,10 +148,11 @@ type PortalHome struct {
 
 // PortalTask 是家长端展示的待办作业摘要。
 type PortalTask struct {
-	ID     string
-	Title  string
-	Status string
-	DueAt  *time.Time
+	TaskStatus string
+	ID         string
+	Title      string
+	Status     string
+	DueAt      *time.Time
 }
 
 // PortalLesson 是家长端展示的课时流水。
@@ -166,11 +167,13 @@ type PortalLesson struct {
 
 // PortalStudent 是家长端单个学员的详情聚合。
 type PortalStudent struct {
-	Student      Student
-	Tasks        []PortalTask
-	BalanceHours float64
-	ExpiresAt    *time.Time
-	Lessons      []PortalLesson
+	PendingTasks     int
+	UpcomingBookings int
+	Student          Student
+	Tasks            []PortalTask
+	BalanceHours     float64
+	ExpiresAt        *time.Time
+	Lessons          []PortalLesson
 }
 
 type StudentFilter struct {
@@ -219,14 +222,18 @@ type StudentDeleteStats struct {
 
 // Notification 是家长端站内通知，用于作业发布/批阅/打回弹窗。
 type Notification struct {
-	ID        string
-	Kind      string
-	Title     string
-	Body      string
-	RefType   string
-	RefID     string
-	CreatedAt time.Time
-	ReadAt    *time.Time
+	StudentID    string
+	StudentName  string
+	AssignmentID string
+	ScheduleDate string
+	ID           string
+	Kind         string
+	Title        string
+	Body         string
+	RefType      string
+	RefID        string
+	CreatedAt    time.Time
+	ReadAt       *time.Time
 }
 
 type CRMRepo interface {
@@ -270,7 +277,7 @@ type CRMRepo interface {
 	BindGuardianOpenID(ctx context.Context, guardianID, openid string) error
 	PortalHome(ctx context.Context, guardianID string) (*PortalHome, error)
 	PortalStudent(ctx context.Context, guardianID, studentID string) (*PortalStudent, error)
-	UnreadNotifications(ctx context.Context, guardianID string, limit int) ([]Notification, error)
+	Notifications(ctx context.Context, guardianID, category string, all bool, offset, limit int) ([]Notification, int, error)
 	MarkNotificationRead(ctx context.Context, guardianID, id string) error
 	MarkAllNotificationsRead(ctx context.Context, guardianID string) error
 }
@@ -548,6 +555,9 @@ func batchReason(err error) string {
 }
 
 func (uc *CRMUsecase) AddFollowUp(ctx context.Context, actor *Staff, studentID, method, content, concern, nextAction string, next *time.Time) (*FollowUp, error) {
+	if !CanAccessFollowUps(actor) {
+		return nil, ErrForbidden
+	}
 	if !followMethods[method] {
 		return nil, ErrInvalidFollowUp
 	}
@@ -562,7 +572,14 @@ func (uc *CRMUsecase) AddFollowUp(ctx context.Context, actor *Staff, studentID, 
 	})
 }
 
-func (uc *CRMUsecase) ListFollowUps(ctx context.Context, studentID string, limit int) ([]FollowUp, error) {
+func CanAccessFollowUps(actor *Staff) bool {
+	return actor != nil && actor.Role == RoleOwner && !actor.Hidden
+}
+
+func (uc *CRMUsecase) ListFollowUps(ctx context.Context, actor *Staff, studentID string, limit int) ([]FollowUp, error) {
+	if !CanAccessFollowUps(actor) {
+		return nil, ErrForbidden
+	}
 	if limit <= 0 || limit > 100 {
 		limit = 30
 	}
@@ -804,11 +821,13 @@ func (uc *CRMUsecase) PortalStudent(ctx context.Context, guardianID, studentID s
 	return uc.repo.PortalStudent(ctx, guardianID, studentID)
 }
 
-func (uc *CRMUsecase) UnreadNotifications(ctx context.Context, guardianID string, limit int) ([]Notification, error) {
-	if limit <= 0 || limit > 50 {
-		limit = 20
+const NotificationPageSize = 20
+
+func (uc *CRMUsecase) Notifications(ctx context.Context, guardianID, category string, all bool, page int) ([]Notification, int, error) {
+	if page < 1 || page > 100000 {
+		page = 1
 	}
-	return uc.repo.UnreadNotifications(ctx, guardianID, limit)
+	return uc.repo.Notifications(ctx, guardianID, category, all, (page-1)*NotificationPageSize, NotificationPageSize)
 }
 
 func (uc *CRMUsecase) MarkNotificationRead(ctx context.Context, guardianID, id string) error {

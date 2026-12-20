@@ -160,6 +160,14 @@ func (s *Server) CreateMaterial(ctx khttp.Context) error {
 	if err := ctx.Bind(&body); err != nil {
 		return fail(ctx, http.StatusBadRequest, "BAD_REQUEST", "请求格式错误")
 	}
+	var ids, original []string
+	for _, file := range body.Files {
+		ids = append(ids, file.FileID)
+	}
+
+	if err := s.checkFiles(ctx, actor.ID, "materials", ids, original); err != nil {
+		return err
+	}
 	material, err := s.materials.CreateMaterial(ctx, actor, body.input())
 	if err != nil {
 		return s.mapMaterialError(ctx, err)
@@ -194,6 +202,22 @@ func (s *Server) UpdateMaterial(ctx khttp.Context) error {
 	var body materialRequest
 	if err := ctx.Bind(&body); err != nil {
 		return fail(ctx, http.StatusBadRequest, "BAD_REQUEST", "请求格式错误")
+	}
+	var ids, original []string
+	for _, file := range body.Files {
+		ids = append(ids, file.FileID)
+	}
+	if len(ids) > 0 {
+		previous, err := s.materials.Material(ctx, ctx.Vars().Get("id"))
+		if err != nil {
+			return s.mapMaterialError(ctx, err)
+		}
+		for _, file := range previous.Files {
+			original = append(original, file.FileID)
+		}
+	}
+	if err := s.checkFiles(ctx, actor.ID, "materials", ids, original); err != nil {
+		return err
 	}
 	material, err := s.materials.UpdateMaterial(ctx, actor, ctx.Vars().Get("id"), body.input())
 	if err != nil {

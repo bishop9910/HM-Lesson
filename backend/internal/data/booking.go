@@ -231,10 +231,12 @@ func (r *bookingRepo) ListBookings(ctx context.Context, status string, from, to 
 
 func (r *bookingRepo) PortalSlots(ctx context.Context, guardianID string, now time.Time) ([]biz.Slot, error) {
 	query := slotSelect + `
-WHERE (s.status = 'open' AND s.start_at > ?)
-   OR (b.guardian_id = ? AND b.status IN ('pending', 'approved'))
+WHERE ((s.status = 'open' AND s.start_at > ? AND b.id IS NULL)
+   OR (b.guardian_id = ? AND b.status IN ('pending', 'approved') AND stu.archived_at IS NULL AND EXISTS (
+       SELECT 1 FROM student_guardians sg WHERE sg.guardian_id=b.guardian_id AND sg.student_id=b.student_id)))
+AND EXISTS (SELECT 1 FROM guardians g WHERE g.id=? AND g.status='active')
 ORDER BY s.start_at LIMIT 200`
-	rows, err := r.db.WithContext(ctx).Raw(query, now.UTC(), guardianID).Rows()
+	rows, err := r.db.WithContext(ctx).Raw(query, now.UTC(), guardianID, guardianID).Rows()
 	if err != nil {
 		return nil, err
 	}
@@ -258,8 +260,21 @@ ORDER BY s.start_at LIMIT 200`
 	return slots, rows.Err()
 }
 
-func (r *bookingRepo) PortalBookings(ctx context.Context, guardianID string, now time.Time) ([]biz.Booking, error) {
-	return r.scanBookings(ctx, bookingSelect+` WHERE b.guardian_id = ? ORDER BY s.start_at DESC LIMIT 100`, guardianID)
+func (r *bookingRepo) PortalBookings(ctx context.Context, guardianID, studentID string) ([]biz.Booking, error) {
+	query := bookingSelect + ` JOIN student_guardians sg ON sg.student_id=b.student_id AND sg.guardian_id=b.guardian_id
+	WHERE b.guardian_id=? AND g.status='active' AND stu.archived_at IS NULL`
+	const order = " ORDER BY s.start_at DESC LIMIT 100"
+	if studentID == "" {
+		return r.scanBookings(ctx, query+order, guardianID)
+	}
+	ok, err := guardianStudentOK(r.db.WithContext(ctx), guardianID, studentID)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, biz.ErrForbidden
+	}
+	return r.scanBookings(ctx, query+" AND b.student_id=?"+order, guardianID, studentID)
 }
 
 // CreateBooking 提交即锁时段：事务内校验归属、余额、时段与重叠，靠唯一索引做最后防线。
@@ -279,6 +294,9 @@ func (r *bookingRepo) CreateBooking(ctx context.Context, booking *biz.Booking, m
 		}
 		if !startAt.After(time.Now().UTC()) {
 			return fmt.Errorf("%w: 时段已开始，不能再预约", biz.ErrSlotState)
+		}
+		if err := checkBookingSlot(tx, booking.StudentID, booking.SlotID); err != nil {
+			return err
 		}
 		if err := ensureStudentAccess(tx, booking.StudentID, booking.GuardianID); err != nil {
 			return err
@@ -339,8 +357,14 @@ func (r *bookingRepo) ApproveBooking(ctx context.Context, bookingID, staffID, no
 		if b.status != biz.BookingPending {
 			return biz.ErrBookingState
 		}
-		return tx.Exec(`UPDATE bookings SET status = ?, review_note = ?, reviewed_by = ?, reviewed_at = NOW(3)
-			WHERE id = ?`, biz.BookingApproved, note, staffID, bookingID).Error
+		if err := checkBookingSlot(tx, b.studentID, b.slotID); err != nil {
+			return err
+		}
+		if err := tx.Exec(`UPDATE bookings SET status = ?, review_note = ?, reviewed_by = ?, reviewed_at = NOW(3)
+			WHERE id = ?`, biz.BookingApproved, note, staffID, bookingID).Error; err != nil {
+			return err
+		}
+		return notifyBookingReview(tx, b, bookingID, "booking_approved", "预约已通过")
 	})
 }
 
@@ -353,9 +377,21 @@ func (r *bookingRepo) RejectBooking(ctx context.Context, bookingID, staffID, rea
 			WHERE id = ?`, biz.BookingRejected, reason, staffID, bookingID).Error; err != nil {
 			return err
 		}
-		return tx.Exec(`UPDATE slots SET status = ? WHERE id = ? AND status = ?`,
-			biz.SlotOpen, b.slotID, biz.SlotLocked).Error
+		if err := tx.Exec(`UPDATE slots SET status = ? WHERE id = ? AND status = ?`,
+			biz.SlotOpen, b.slotID, biz.SlotLocked).Error; err != nil {
+			return err
+		}
+		return notifyBookingReview(tx, b, bookingID, "booking_rejected", "预约已驳回")
 	})
+}
+
+func notifyBookingReview(tx *gorm.DB, b *bookingRow, id, kind, title string) error {
+	return tx.Exec(`INSERT INTO notifications (id,guardian_id,student_id,kind,title,body,ref_type,ref_id,created_at)
+	SELECT ?,sg.guardian_id,sg.student_id,?,?,CONCAT(DATE_FORMAT(DATE_ADD(s.start_at,INTERVAL 8 HOUR),'%m月%d日 %H:%i'),' · ',LEFT(b.review_note,450)),'booking',b.id,NOW(3)
+	FROM bookings b JOIN slots s ON s.id=b.slot_id
+	JOIN student_guardians sg ON sg.guardian_id=b.guardian_id AND sg.student_id=b.student_id
+	JOIN guardians g ON g.id=sg.guardian_id AND g.status='active'
+	WHERE b.id=? AND b.student_id=?`, biz.NewID(), kind, title, id, b.studentID).Error
 }
 
 // CompleteBooking 销课：同一事务内写 consume 流水、更新账户缓存、回写预约与时段。
@@ -406,7 +442,11 @@ func (r *bookingRepo) NoShowBooking(ctx context.Context, bookingID, staffID, not
 
 func (r *bookingRepo) CancelBooking(ctx context.Context, guardianID, bookingID, reason string) error {
 	return r.withBookingTx(ctx, bookingID, func(tx *gorm.DB, b *bookingRow) error {
-		if b.guardianID != guardianID {
+		ok, err := guardianStudentOK(tx, guardianID, b.studentID)
+		if err != nil {
+			return err
+		}
+		if !ok || b.guardianID != guardianID {
 			return biz.ErrBookingNotFound
 		}
 		if b.status != biz.BookingPending {
@@ -548,15 +588,20 @@ func ensureBalance(tx *gorm.DB, studentID string, minBalance float64) error {
 // consumeHours 在事务内锁定账户并追加 consume 流水，返回流水 ID。
 func consumeHours(tx *gorm.DB, studentID, bookingID, operatorID string, hours float64) (string, error) {
 	var balance float64
-	err := tx.Raw(`SELECT balance_hours FROM lesson_accounts WHERE student_id = ? FOR UPDATE`, studentID).
-		Row().Scan(&balance)
+	var status string
+	var until sql.NullTime
+	err := tx.Raw(`SELECT balance_hours, status, valid_until FROM lesson_accounts WHERE student_id = ? FOR UPDATE`, studentID).
+		Row().Scan(&balance, &status, &until)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", biz.ErrInsufficientHours
 	}
 	if err != nil {
 		return "", err
 	}
-	if balance < hours {
+	if err := checkOtherCharge(tx, studentID, bookingID, true); err != nil {
+		return "", err
+	}
+	if !biz.CanConsumeHours(status, balance, hours, until.Time, time.Now()) {
 		return "", biz.ErrInsufficientHours
 	}
 	balanceAfter := roundHours(balance - hours)
@@ -572,6 +617,9 @@ func consumeHours(tx *gorm.DB, studentID, bookingID, operatorID string, hours fl
 				return existing, nil
 			}
 		}
+		return "", err
+	}
+	if err := notifyLowBalance(tx, studentID, balance, balanceAfter); err != nil {
 		return "", err
 	}
 	return ledgerID, tx.Exec(`UPDATE lesson_accounts SET used_hours = used_hours + ?, balance_hours = ?,

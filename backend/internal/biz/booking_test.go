@@ -54,7 +54,7 @@ func (f *fakeBookingRepo) PortalSlots(context.Context, string, time.Time) ([]Slo
 	return nil, nil
 }
 
-func (f *fakeBookingRepo) PortalBookings(context.Context, string, time.Time) ([]Booking, error) {
+func (f *fakeBookingRepo) PortalBookings(context.Context, string, string) ([]Booking, error) {
 	return nil, nil
 }
 

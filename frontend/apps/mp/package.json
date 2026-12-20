@@ -1,6 +1,6 @@
 {
   "name": "@hm/mp",
-  "version": "1.9.1",
+  "version": "2.1.0",
   "private": true,
   "scripts": {
     "dev:mp-weixin": "uni -p mp-weixin",

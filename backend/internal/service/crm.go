@@ -29,18 +29,23 @@ type studentDTO struct {
 }
 
 type notificationDTO struct {
-	ID        string  `json:"id"`
-	Kind      string  `json:"kind"`
-	Title     string  `json:"title"`
-	Body      string  `json:"body"`
-	RefType   string  `json:"ref_type"`
-	RefID     string  `json:"ref_id"`
-	CreatedAt string  `json:"created_at"`
-	ReadAt    *string `json:"read_at,omitempty"`
+	StudentID    string  `json:"student_id,omitempty"`
+	StudentName  string  `json:"student_name,omitempty"`
+	AssignmentID string  `json:"assignment_id,omitempty"`
+	ScheduleDate string  `json:"schedule_date,omitempty"`
+	ID           string  `json:"id"`
+	Kind         string  `json:"kind"`
+	Title        string  `json:"title"`
+	Body         string  `json:"body"`
+	RefType      string  `json:"ref_type"`
+	RefID        string  `json:"ref_id"`
+	CreatedAt    string  `json:"created_at"`
+	ReadAt       *string `json:"read_at,omitempty"`
 }
 
 func toNotificationDTO(n biz.Notification) notificationDTO {
 	d := notificationDTO{
+		StudentID: n.StudentID, StudentName: n.StudentName, AssignmentID: n.AssignmentID, ScheduleDate: n.ScheduleDate,
 		ID: n.ID, Kind: n.Kind, Title: n.Title, Body: n.Body,
 		RefType: n.RefType, RefID: n.RefID,
 		CreatedAt: n.CreatedAt.UTC().Format("2006-01-02T15:04:05Z"),
@@ -156,7 +161,8 @@ func parseTime(v string) *time.Time {
 }
 
 func (s *Server) ListStudents(ctx khttp.Context) error {
-	if _, err := s.requireStaff(ctx, false); err != nil {
+	actor, err := s.requireStaff(ctx, false)
+	if err != nil {
 		return err
 	}
 	if s.crm == nil {
@@ -175,6 +181,9 @@ func (s *Server) ListStudents(ctx khttp.Context) error {
 	}
 	out := make([]studentDTO, 0, len(items))
 	for _, item := range items {
+		if !biz.CanAccessFollowUps(actor) {
+			item.NextFollowUpAt = nil
+		}
 		out = append(out, toStudentDTO(item))
 	}
 	return ctx.JSON(http.StatusOK, map[string]any{"items": out, "total": total})
@@ -213,7 +222,8 @@ func (s *Server) CreateStudent(ctx khttp.Context) error {
 }
 
 func (s *Server) GetStudent(ctx khttp.Context) error {
-	if _, err := s.requireStaff(ctx, false); err != nil {
+	actor, err := s.requireStaff(ctx, false)
+	if err != nil {
 		return err
 	}
 	id := ctx.Vars().Get("id")
@@ -221,7 +231,15 @@ func (s *Server) GetStudent(ctx khttp.Context) error {
 	if err != nil {
 		return mapCRMBizError(ctx, err)
 	}
-	follows, _ := s.crm.ListFollowUps(ctx, id, 50)
+	var follows []biz.FollowUp
+	if biz.CanAccessFollowUps(actor) {
+		follows, err = s.crm.ListFollowUps(ctx, actor, id, 50)
+		if err != nil {
+			return mapCRMBizError(ctx, err)
+		}
+	} else {
+		student.NextFollowUpAt = nil
+	}
 	out := make([]followUpDTO, 0, len(follows))
 	for _, f := range follows {
 		out = append(out, toFollowUpDTO(f))
@@ -317,10 +335,11 @@ func (s *Server) DeleteStudent(ctx khttp.Context) error {
 }
 
 func (s *Server) ListFollowUps(ctx khttp.Context) error {
-	if _, err := s.requireStaff(ctx, false); err != nil {
+	actor, err := s.requireStaff(ctx, false)
+	if err != nil {
 		return err
 	}
-	items, err := s.crm.ListFollowUps(ctx, ctx.Vars().Get("id"), 50)
+	items, err := s.crm.ListFollowUps(ctx, actor, ctx.Vars().Get("id"), 50)
 	if err != nil {
 		return mapCRMBizError(ctx, err)
 	}
@@ -763,7 +782,7 @@ func (s *Server) PortalStudent(ctx khttp.Context) error {
 	}
 	tasks := make([]map[string]any, 0, len(detail.Tasks))
 	for _, t := range detail.Tasks {
-		item := map[string]any{"id": t.ID, "title": t.Title, "status": t.Status}
+		item := map[string]any{"id": t.ID, "title": t.Title, "status": t.Status, "task_status": t.TaskStatus}
 		if t.DueAt != nil {
 			item["due_at"] = t.DueAt.UTC().Format("2006-01-02T15:04:05Z")
 		}
@@ -785,8 +804,9 @@ func (s *Server) PortalStudent(ctx khttp.Context) error {
 		"student":       toPortalStudentDTO(detail.Student),
 		"tasks":         tasks,
 		"balance_hours": detail.BalanceHours,
-		"expires_at":    expires,
-		"lessons":       lessons,
+		"pending_tasks": detail.PendingTasks, "upcoming_bookings": detail.UpcomingBookings,
+		"expires_at": expires,
+		"lessons":    lessons,
 	})
 }
 
@@ -826,7 +846,8 @@ func (s *Server) PortalNotifications(ctx khttp.Context) error {
 	if err != nil {
 		return err
 	}
-	items, err := s.crm.UnreadNotifications(ctx, gid, 20)
+	page, _ := strconv.Atoi(ctx.Query().Get("page"))
+	items, total, err := s.crm.Notifications(ctx, gid, ctx.Query().Get("category"), ctx.Query().Get("scope") == "all", page)
 	if err != nil {
 		return mapCRMBizError(ctx, err)
 	}
@@ -834,7 +855,7 @@ func (s *Server) PortalNotifications(ctx khttp.Context) error {
 	for _, n := range items {
 		out = append(out, toNotificationDTO(n))
 	}
-	return ctx.JSON(http.StatusOK, map[string]any{"items": out, "total": len(out)})
+	return ctx.JSON(http.StatusOK, map[string]any{"items": out, "total": total})
 }
 
 func (s *Server) ReadNotification(ctx khttp.Context) error {

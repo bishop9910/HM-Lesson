@@ -21,6 +21,7 @@ interface Assignment {
   task_description?: string;
   task_file_ids?: string[];
   status: string;
+  task_status: string;
   due_at?: string;
   submitted_at?: string;
   reviewed_at?: string;
@@ -63,11 +64,11 @@ function fmt(iso?: string): string {
 }
 
 function overdue(): boolean {
-  return item.value?.status === "pending" && Boolean(item.value.due_at) && new Date(item.value.due_at!).getTime() < Date.now();
+  return item.value?.task_status !== "closed" && (item.value?.status === "pending" || item.value?.status === "returned") && Boolean(item.value.due_at) && new Date(item.value.due_at!).getTime() < Date.now();
 }
 
 function canSubmit(): boolean {
-  return item.value?.status === "pending" || item.value?.status === "returned";
+  return item.value?.task_status !== "closed" && (item.value?.status === "pending" || item.value?.status === "returned");
 }
 
 async function load(): Promise<void> {
@@ -106,7 +107,7 @@ function chooseImages(): void {
       uploading.value = true;
       try {
         for (const path of res.tempFilePaths) {
-          const fileID = await uploadImage(path);
+          const fileID = await uploadImage(path, true);
           fileIDs.value.push(fileID);
         }
       } catch (e) {
@@ -170,7 +171,7 @@ onLoad((options) => {
       <view class="card">
         <view class="row">
           <text class="title">{{ item.task_title }}</text>
-          <text class="badge" :class="item.status">{{ statusLabels[item.status] }}</text>
+          <text class="badge" :class="item.status">{{ item.task_status === "closed" ? "已关闭" : statusLabels[item.status] }}</text>
         </view>
         <view class="meta">
           <text>截止 {{ fmt(item.due_at) }}</text>

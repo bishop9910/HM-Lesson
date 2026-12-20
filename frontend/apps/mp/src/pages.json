@@ -9,8 +9,7 @@
     {
       "path": "pages/home/index",
       "style": {
-        "navigationBarTitleText": "鹤鸣作业本",
-        "navigationStyle": "custom"
+        "navigationBarTitleText": "鹤鸣作业本"
       }
     },
     {
@@ -177,7 +176,7 @@
   ],
   "globalStyle": {
     "navigationBarTextStyle": "black",
-    "navigationBarBackgroundColor": "#F5EFE2",
-    "backgroundColor": "#F5EFE2"
+    "navigationBarBackgroundColor": "#FFFFFF",
+    "backgroundColor": "#F5F6F7"
   }
 }

@@ -45,6 +45,7 @@ const statusLabels: Record<string, string> = {
   returned: "已打回",
 };
 
+let requestId = 0;
 async function loadHome(): Promise<void> {
   try {
     const home = await request<{ students: Student[] }>("/api/v1/portal/home", "GET", undefined, "guardian");
@@ -53,10 +54,14 @@ async function loadHome(): Promise<void> {
     writeSelectedStudentId(studentId.value);
   } catch {
     students.value = [];
+    studentId.value = "";
+    errorText.value = "读取学员失败";
   }
 }
 
 async function load(): Promise<void> {
+  const version = ++requestId;
+  submissions.value = [];
   if (!studentId.value) return;
   loading.value = true;
   errorText.value = "";
@@ -67,11 +72,13 @@ async function load(): Promise<void> {
       undefined,
       "guardian",
     );
+    if (version !== requestId) return;
     submissions.value = res.items || [];
   } catch (err) {
+    if (version !== requestId) return;
     errorText.value = err instanceof ApiError ? err.message : "加载失败";
   } finally {
-    loading.value = false;
+    if (version === requestId) loading.value = false;
   }
 }
 
@@ -95,7 +102,7 @@ function chooseImages(): void {
       uploading.value = true;
       try {
         for (const path of res.tempFilePaths) {
-          const fileID = await uploadImage(path);
+          const fileID = await uploadImage(path, true);
           form.value.fileIDs.push(fileID);
         }
       } catch (e) {

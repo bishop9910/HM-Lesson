@@ -327,6 +327,9 @@ func (s *Server) PortalCreateRecordingSubmission(ctx khttp.Context) error {
 	if err := ctx.Bind(&req); err != nil {
 		return fail(ctx, http.StatusBadRequest, "BAD_REQUEST", "请求格式错误")
 	}
+	if err := s.checkFiles(ctx, gid, "submissions", req.FileIDs, nil); err != nil {
+		return err
+	}
 	created, err := s.learning.CreateSubmission(ctx, req.StudentID, gid, req.Title, req.Note, req.FileIDs)
 	if err != nil {
 		return mapLearningError(ctx, err)

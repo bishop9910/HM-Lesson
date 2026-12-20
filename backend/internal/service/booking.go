@@ -367,6 +367,7 @@ func (s *Server) PortalSlots(ctx khttp.Context) error {
 	}
 	out := make([]slotDTO, 0, len(items))
 	for _, item := range items {
+		item.GuardianName = ""
 		out = append(out, toSlotDTO(item))
 	}
 	return ctx.JSON(http.StatusOK, map[string]any{"items": out})
@@ -410,7 +411,7 @@ func (s *Server) PortalBookings(ctx khttp.Context) error {
 	if err != nil {
 		return err
 	}
-	items, err := uc.PortalBookings(ctx, guardianID)
+	items, err := uc.PortalBookings(ctx, guardianID, ctx.Query().Get("student_id"))
 	if err != nil {
 		return mapBookingError(ctx, err)
 	}
@@ -470,6 +471,10 @@ func mapBookingError(ctx khttp.Context, err error) error {
 		return fail(ctx, http.StatusNotFound, "SLOT_NOT_FOUND", "时段不存在")
 	case errors.Is(err, biz.ErrBookingNotFound):
 		return fail(ctx, http.StatusNotFound, "BOOKING_NOT_FOUND", "预约不存在")
+	case errors.Is(err, biz.ErrLessonAlreadyCharged):
+		return fail(ctx, 409, "LESSON_ALREADY_CHARGED", "同一时段已有消课流水，请核对记录")
+	case errors.Is(err, biz.ErrScheduleConflict):
+		return fail(ctx, 409, "SCHEDULE_CONFLICT", "该学员或老师在此时段已有排课")
 	case errors.Is(err, biz.ErrSlotTaken):
 		return fail(ctx, http.StatusConflict, "BOOKING_SLOT_TAKEN", "该时段已被预约")
 	case errors.Is(err, biz.ErrSlotOverlap):

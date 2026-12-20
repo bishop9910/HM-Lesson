@@ -1,7 +1,8 @@
 # HANDOVER · 接手 HM-Lesson 先看这里
 
-> 当前代码 `v1.9.1` + 排课班课模式（待发布），线上后端已部署 1.9.0，小程序体验版 1.9.1+1。
-> 迁移 20 个（`000001`~`000020`）。未完成事项只看 [`TODO.md`](TODO.md)，本文只讲“系统现在是什么样、代码在哪、坑在哪”。
+> 交付版本 `2.1.0`，迁移 20 组。M5 规则见 ADR-049，M6 检查项见 [TODO](TODO.md)。甲方负责真机验收。备选 A、B 暂不排期。
+> 后端与小程序应配套更新。旧版本直接上传生成的路径无法用于新提交。回退时恢复上一组配套版本，保留课时流水和审计。
+
 
 ## 1. 三十秒了解
 
@@ -21,7 +22,7 @@
 | 存储 | 生产 COS/fileID；本地 MinIO |
 | 小程序 | `frontend/apps/mp`，构建产物 `dist/build/mp-weixin`，AppID `wxc675e12f2b7cef7a` |
 | 线上域名 | 临时公网 `https://hm-lesson-353410-10-1540142477.sh.run.tcloudbase.com`（仅联调，上线关闭） |
-| 生产数据 | 2026-12-03 已清空业务数据；仅 owner、`system`、6 资料分类、24 可见性矩阵、18 条迁移记录 |
+| 历史快照 | 2026-12-03 已清空业务数据；仅 owner、`system`、6 资料分类、24 可见性矩阵、18 条迁移记录 |
 
 ## 3. 本地启动与验证
 
@@ -61,7 +62,7 @@ pkg/                    # authz、wx、notify、storage、xlsx、idgen
 - 学员（含跟进、绑定码、家长账号、录播服务、学情、作业汇总/档案）
 - 任务/模板/批阅/作业档案、录播提交
 - 排课表（教师端 CRUD、课程类型 `course_types`、课程/分组筛选）与家长只读课表 `GET /portal/schedules`
-- 家长自助预约（`GET/POST /portal/slots`、`POST /portal/bookings`、`POST /portal/bookings/{id}/cancel`，Q40=A/ADR-048）、教师预约审核、课时
+- 家长自助预约（`GET /portal/slots`、`GET /portal/bookings`、`POST /portal/bookings`、`POST /portal/bookings/{id}/cancel`，Q40=A/ADR-048）、教师预约审核、课时
 - 资料分类/资料/audience/下载
 - 通知/回执/导出、班课、看板、系统维护
 
@@ -79,7 +80,7 @@ pkg/                    # authz、wx、notify、storage、xlsx、idgen
 - `utils/student-filter.ts`：9 处学员选择的统一分组/年级选项与过滤。
 - `utils/text-diff.ts`：两次提交的文字 diff。
 - `utils/portal-student.ts`：家长多孩子选择与持久化（`hm_portal_student_id`）。
-- `config/page-loading.ts`：全局加载页时长（`PAGE_LOADING_MS`，当前 500ms）。
+- `config/page-loading.ts`：默认直达，`PAGE_LOADING_ENABLED=true` 可恢复旧版 500ms 加载页。
 
 ## 5. 数据模型要点
 
@@ -110,7 +111,7 @@ pkg/                    # authz、wx、notify、storage、xlsx、idgen
 11. **家长绑定**：`bind-request` 已 active 时不会自动加绑；加绑走绑定码（一码一学员），家长端“添加学员”输入码。
 12. **录播回退**：曾把录播练习并入任务（ADR-040），后按用户要求回退为自主提交（ADR-043）；不要再给 `tasks.course_type` 加 `recording`。
 
-## 7. 已完成的里程碑（简表）
+## 7. 第一阶段已完成里程碑
 
 | 里程碑 | 内容 |
 | --- | --- |
@@ -126,7 +127,25 @@ pkg/                    # authz、wx、notify、storage、xlsx、idgen
 | P0.8 | 教师直接排课、家长只读周课表、停用家长自助预约（ADR-044，1.9.0） |
 | P0.9 | 学情/课堂表现家长可见、课时记录显性化；恢复家长自助预约（Q40=A，ADR-048）；课堂表现家长站内通知；家长端/教师端信息架构首轮调整 |
 
-> **进行中（2026-12-13）**：甲方五条体验反馈见 `TODO.md` §P0.9——第 1/2/4/5 条已提交 `f09c73b`，第 3 条按 Q40=A 恢复家长自助预约（`4c04005`）；老师保存课堂表现会给家长写 `notifications(kind=classroom)`；家长门户改为「孩子 → 本周 → 快捷入口 → 最近消课」，教师工作台按职责分组。剩余：视觉细节走查、预约与排课统一。
+第一阶段最后两次首页调整为教师工作台经营看板（`d6e6d99`）和家长门户任务优先（`e5e4f14`）。Q40=A 已恢复家长自助预约，审核后不自动排课。第二阶段 M2～M4 已调整两端主要入口，见[设计记录](docs/ui-m2.md)。
+
+### 第二阶段 M2～M4 交接
+
+- 共用 `HmRow`、`HmTabs` 与 `styles/workspace.scss`。家长四区、教师五区各自切换，不跨包引用教师代码。
+- 家长首页通过 `utils/agenda.ts` 合并未来 14 天的排课与已通过预约，仅用于展示，不合并记录或扣课。学员详情出勤范围为近 30 天排课。
+- 教师菜单在 `pkg-teacher/menu.ts`，连续批阅队列只暂存 ID，返回由列表刷新。跟进限非隐藏负责人。回退 UI 时保留服务端权限校验。
+- 甲方负责全部真机验收。开发侧未验证的登录态交互、数据库联调与本地验证结果见[测试报告](docs/test-report.md)。
+
+### 第二阶段 M1 回归入口（前四项已改，待联调）
+
+| 现象或风险 | 从哪里核对 |
+| --- | --- |
+| 当前孩子卡片显示合计值，打回未计入待交 | `backend/internal/data/crm.go` 的门户聚合与 `pages/portal/index.vue`、`tasks/index.vue` |
+| 点「稍后」全部已读，消息与回执入口混用 | 门户 `loadNotifications`、`notices.vue`，区分 `/portal/notifications` 与 `/portal/notices` |
+| 录播页面已注册，缺家长入口与服务期展示 | `pages.json`、`pages/portal/recording.vue`、`student.vue` 和 `/portal/recording-services` |
+| 我的预约按家长查询，审核结果提醒待补 | `pages/portal/booking.vue` 及 `backend/internal/data/booking.go` |
+| 两条消课路径能否互相防重待验证 | 对照 `CompleteBooking` 和 `ConsumeLesson`，禁止在生产用真实学员试扣 |
+
 
 ## 8. 部署与排错
 
@@ -140,9 +159,9 @@ pkg/                    # authz、wx、notify、storage、xlsx、idgen
 
 ## 9. 交接检查清单
 
-- [ ] 读 `TODO.md`，确认当前无阻塞项。
+- [ ] 读 `TODO.md`，M5 核对 L5～L7 中的预约、排课及课时规则，M6 核对上线事项与适用 ADR。
 - [ ] 跑第 3 节全部校验命令。
-- [ ] 确认迁移 18 个与线上 `schema_migrations` 一致。
+- [ ] 发布时比对迁移清单（当前 20 组）与线上 `schema_migrations`，单独核对 `/healthz` 版本。
 - [ ] 确认没有未提交改动（`git status`）。
 - [ ] 不要执行 `git push`；推送由用户本人完成。
 - [ ] 改产品规则先改 `docs/backend-requirements.md`/`data-model.md`，改架构写 ADR。

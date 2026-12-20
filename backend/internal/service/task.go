@@ -52,6 +52,7 @@ type assignmentDTO struct {
 	StudentID     string          `json:"student_id,omitempty"`
 	StudentName   string          `json:"student_name,omitempty"`
 	Status        string          `json:"status"`
+	TaskStatus    string          `json:"task_status"`
 	DueAt         *string         `json:"due_at,omitempty"`
 	SubmittedAt   *string         `json:"submitted_at,omitempty"`
 	ReviewedAt    *string         `json:"reviewed_at,omitempty"`
@@ -107,7 +108,7 @@ func toAssignmentDTO(a biz.TaskAssignment) assignmentDTO {
 	d := assignmentDTO{
 		ID: a.ID, TaskID: a.TaskID, TaskTitle: a.TaskTitle, TaskType: a.TaskType, CourseType: a.CourseType, TaskDesc: a.TaskDesc,
 		TaskFileIDs: a.TaskFiles,
-		StudentID:   a.StudentID, StudentName: a.StudentName, Status: a.Status,
+		StudentID:   a.StudentID, StudentName: a.StudentName, Status: a.Status, TaskStatus: a.TaskStatus,
 		DueAt: fmtTime(a.DueAt), SubmittedAt: fmtTime(a.SubmittedAt), ReviewedAt: fmtTime(a.ReviewedAt),
 		Score: a.Score, Comment: a.Comment, ReturnReason: a.ReturnReason, ReviewFileIDs: a.ReviewFileIDs,
 	}
@@ -175,6 +176,9 @@ func (s *Server) CreateTask(ctx khttp.Context) error {
 	due, perr := time.Parse(time.RFC3339, strings.TrimSpace(req.DueAt))
 	if perr != nil {
 		return fail(ctx, http.StatusBadRequest, "INVALID_DUE_AT", "截止时间格式错误")
+	}
+	if err := s.checkFiles(ctx, staff.ID, "submissions", req.FileIDs, nil); err != nil {
+		return err
 	}
 	t, err := s.tasks.Create(ctx, staff.ID, req.Title, req.Description, req.Type, req.CourseType, req.Grades, req.FileIDs, &due)
 	if err != nil {
@@ -287,6 +291,9 @@ func (s *Server) ReviewAssignment(ctx khttp.Context) error {
 	if err := ctx.Bind(&req); err != nil {
 		return fail(ctx, http.StatusBadRequest, "BAD_REQUEST", "请求体格式错误")
 	}
+	if err := s.checkFiles(ctx, staff.ID, "submissions", req.ReviewFileIDs, nil); err != nil {
+		return err
+	}
 	if err := s.tasks.Review(ctx, ctx.Vars().Get("id"), staff.ID, req.Score, req.Comment, req.ReturnReason, req.ReviewFileIDs); err != nil {
 		return mapTaskError(ctx, err)
 	}
@@ -366,6 +373,9 @@ func (s *Server) PortalSubmit(ctx khttp.Context) error {
 	var req submitRequest
 	if err := ctx.Bind(&req); err != nil {
 		return fail(ctx, http.StatusBadRequest, "BAD_REQUEST", "请求体格式错误")
+	}
+	if err := s.checkFiles(ctx, gid, "submissions", req.FileIDs, nil); err != nil {
+		return err
 	}
 	sub, err := s.tasks.Submit(ctx, gid, ctx.Vars().Get("id"), req.Text, req.FileIDs)
 	if err != nil {

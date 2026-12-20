@@ -2,7 +2,7 @@
 
 > 本文件是**所有 AI Agent 与人类协作者的强制约束**，优先级高于任何单次对话中的口头建议。
 > 违反本文件的操作视为错误交付，必须回滚并说明原因。
-> 最后更新：2026-12-03（同步 1.9.1 开发状态与文档整理）
+> 第二阶段规划已同步。里程碑见 [docs/roadmap.md](docs/roadmap.md)，执行状态见 [TODO.md](TODO.md)。
 
 ---
 
@@ -12,7 +12,7 @@
 
 **不再使用**：Debian 自建服务器、Docker Compose 生产部署、Caddy/Nginx 反向代理、自建 SeaweedFS/MinIO（生产）、服务器域名与域名 ICP 备案依赖（小程序侧；小程序备案已完成）。
 
-当前状态：**代码 v1.9.1 + 排课班课模式（待发布），线上后端已部署 1.9.0，小程序体验版 1.9.1+1，迁移 20 个（`000001`~`000020`）**。M1–M10 与 P0.6/P0.7 主链路已落盘：多老师认证、CRM/导入、家长绑定与多孩子、任务/作业/批阅/diff/档案、预约/课时/排课表、资料矩阵+audience、通知回执/导出、班课、门户、看板、录播服务期与自主提交、学情、教师站内通知、删除权、9 处学员分组/年级筛选、全局加载页（500ms）、排课课程类型（owner 维护，区分一对一/班课，班课可同时段多学员）。订阅只保留 `task_published`/`task_reviewed`/`task_returned`，其余通知走站内（ADR-042）。`go build/vet/test`、`gofmt`、`vue-tsc`、`mp-weixin` 构建与线上冒烟已通过；**仍待**真机验收、迁移空库 down/up 复验、上线安全收尾。不要假设未在本文/README 写明的接口或页面已完成。
+当前状态：**代码 v1.9.1 + 排课班课模式（待发布），上次交接记录为后端 1.9.0，小程序体验版 1.9.1+1，迁移 20 个（`000001`~`000020`）**。第一阶段 M1–M10 与 P0.6/P0.7 主链路已落盘：多老师认证、CRM/导入、家长绑定与多孩子、任务/作业/批阅/diff/档案、预约/课时/排课表、资料矩阵+audience、通知回执/导出、班课、门户、看板、录播服务期与自主提交、学情、教师站内通知、删除权、9 处学员分组/年级筛选、全局加载页（第二阶段 M2 默认关闭固定等待）、排课课程类型（owner 维护，区分一对一/班课，班课可同时段多学员）。订阅只保留 `task_published`/`task_reviewed`/`task_returned`，其余通知走站内（ADR-042）。Q40=A 已恢复家长自助预约，独立周课表保持只读（ADR-048）。历史构建与冒烟记录见 `docs/test-report.md`，不代表第二阶段验收结果；**仍待**真机验收、迁移空库 down/up 复验、上线安全收尾。不要假设未在本文/README 写明的接口或页面已完成。
 
 > **录播口径**：服务期独立登记；练习由学生自主多次提交、教师逐次反馈；**不建任务、不写课时流水、不做视频托管/播放/售课、不接支付**（ADR-043）。
 >
@@ -21,7 +21,7 @@
 ## 1. 开始任何任务前
 
 1. 读本文件。
-2. 读 [`HANDOVER.md`](HANDOVER.md)（快速代码地图/接口/踩坑）与 [`TODO.md`](TODO.md)（当前优先级与待办）。
+2. 读 [`HANDOVER.md`](HANDOVER.md)（快速代码地图/接口/踩坑）与 [`TODO.md`](TODO.md)（当前优先级与待办）。 第二阶段 M1～M6 与第一阶段编号独立，先核对 [路线图](docs/roadmap.md)。
 3. 读 [`docs/backend-requirements.md`](docs/backend-requirements.md)、[`docs/data-model.md`](docs/data-model.md)、[`docs/frontend-requirements.md`](docs/frontend-requirements.md)、[`docs/deploy-wechat-cloudrun.md`](docs/deploy-wechat-cloudrun.md) 中与你任务相关的章节。
 4. 打开 [`docs/open-questions.md`](docs/open-questions.md)，确认你要做的事**不依赖未决问题**。若依赖：
    - 不要猜产品规则；
@@ -202,7 +202,7 @@ HM-Lesson/
 | 云托管契约 | `callContainer` 头解析、100 KiB/1000 KiB 边界、15 s 超时、fileID 上传下载、WS 首帧认证 |
 | E2E | 关键链路：绑定→看到任务→提交→批阅→家长可见；预约→审核→完成→扣课时 |
 | 前端 | 工具函数/store 单测；构建通过；主包体积检查 |
-| 手工 | 按 `docs/test-report.md` 的未验证清单逐项真机走查，结果回写该文档 |
+| 手工 | 真机走查由甲方负责，反馈记录于 `docs/test-report.md`，开发侧负责自动化、构建和联调 |
 
 - 测试必须能在本地一条命令跑：`make test`、`pnpm test`。
 - 本机无 Docker 时，集成测试在 Debian/CI 跑；Windows 只跑单元与契约测试（见 README §9）。

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useSessionStore } from "@/stores/session";
 import { computed, ref } from "vue";
 import { onShow } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
@@ -21,6 +22,8 @@ interface LessonAccount {
 }
 
 interface LedgerEntry {
+  ref_id: string;
+  ref_type: string;
   id: string;
   type: string;
   delta_hours: number;
@@ -69,6 +72,7 @@ const items = ref<LessonAccount[]>([]);
 const loading = ref(true);
 const error = ref("");
 const threshold = ref(2);
+const session = useSessionStore();
 const selected = ref<LessonAccount | null>(null);
 const ledger = ref<LedgerEntry[]>([]);
 const hours = ref("");
@@ -116,6 +120,35 @@ async function open(account: LessonAccount): Promise<void> {
 function close(): void {
   selected.value = null;
   ledger.value = [];
+}
+
+const reversed = computed(() => ledger.value.filter(e => e.ref_type === "reversal").map(e => e.ref_id));
+
+async function reverse(entry: LedgerEntry) {
+  const account = selected.value;
+  if (!account || saving.value || !session.isOwner || session.isSystem) return;
+  saving.value = true;
+  try {
+    const result = await uni.showModal({
+      title: "冲正本次消课",
+      content: `${account.student_name} · 返还 ${-entry.delta_hours} 课时`,
+      editable: true, placeholderText: "填写冲正原因", confirmText: "确认冲正",
+    });
+    if (!result.confirm) return;
+    const reason = result.content?.trim();
+    if (!reason) {
+      uni.showToast({ title: "请填写冲正原因", icon: "none" });
+      return;
+    }
+    await request(`/api/v1/lesson-accounts/${account.student_id}/entries/${entry.id}/reverse`, "POST", { reason });
+    await open(account);
+    await load();
+    uni.showToast({ title: "已冲正" });
+  } catch (e) {
+    uni.showToast({ title: e instanceof ApiError ? e.message : "冲正失败", icon: "none" });
+  } finally {
+    saving.value = false;
+  }
 }
 
 async function purchase(): Promise<void> {
@@ -319,22 +352,28 @@ onShow(() => {
         <text class="sheet-title">{{ selected.student_name }} · {{ selected.balance_hours.toFixed(2) }} 课时</text>
         <text class="link" @tap="close">关闭</text>
       </view>
-      <input v-model="hours" class="input" type="digit" placeholder="课时数（调整可填负数，如 -1）" />
-      <input v-model="reason" class="input" placeholder="原因（充值与调整都建议填写）" />
-      <view class="sheet-actions">
-        <button class="btn" :loading="saving" @tap="purchase">充值</button>
-        <button class="btn ghost" :loading="saving" @tap="adjust">调整</button>
-      </view>
-      <button class="btn danger" :loading="saving" @tap="deleteAccount">删除课时账户</button>
+      <template v-if="session.isOwner">
+        <input v-model="hours" class="input" type="digit" placeholder="课时数（调整可填负数，如 -1）" />
+        <input v-model="reason" class="input" placeholder="原因（充值与调整都建议填写）" />
+        <view class="sheet-actions">
+          <button class="btn" :loading="saving" @tap="purchase">充值</button>
+          <button class="btn ghost" :loading="saving" @tap="adjust">调整</button>
+        </view>
+        <button class="btn danger" :loading="saving" @tap="deleteAccount">删除课时账户</button>
+      </template>
 
       <text class="card-title">最近流水</text>
       <view v-if="ledger.length === 0" class="hint small">还没有流水</view>
       <view v-for="entry in ledger" :key="entry.id" class="ledger-row">
-        <text class="ledger-type">{{ typeLabel[entry.type] ?? entry.type }}</text>
+        <text class="ledger-type">{{ entry.ref_type === 'reversal' ? '冲正返还' : typeLabel[entry.type] ?? entry.type }}</text>
         <text class="ledger-delta" :class="{ minus: entry.delta_hours < 0 }">
           {{ entry.delta_hours > 0 ? "+" : "" }}{{ entry.delta_hours.toFixed(2) }}
         </text>
         <text class="ledger-meta">{{ fmt(entry.occurred_at) }} · 余 {{ entry.balance_after.toFixed(2) }}</text>
+        <template v-if="entry.type === 'consume' && session.isOwner && !session.isSystem">
+          <text v-if="reversed.includes(entry.id)" class="hm-meta">已冲正</text>
+          <text v-else class="hm-link" @tap="reverse(entry)">冲正</text>
+        </template>
         <text v-if="entry.reason" class="ledger-reason">{{ entry.reason }}</text>
       </view>
     </view>
@@ -343,10 +382,10 @@ onShow(() => {
     <template v-else>
       <view class="head-row">
         <text class="sub">手工登记服务期；剩余天数按到期日计算</text>
-        <button class="btn small" @tap="openCreate">登记服务期</button>
+        <button v-if="session.isOwner" class="btn small" @tap="openCreate">登记服务期</button>
       </view>
       <view v-if="serviceLoading" class="hint">加载中…</view>
-      <view v-else-if="services.length === 0" class="hint">还没有录播服务期，点右上角登记。</view>
+      <view v-else-if="services.length === 0" class="hint">暂无录播服务期</view>
       <view v-for="item in services" :key="item.id" class="card">
         <view class="row">
           <text class="name">{{ item.student_name }}</text>
@@ -357,7 +396,7 @@ onShow(() => {
         <text class="meta">{{ item.name }} · {{ dateOnly(item.start_at) }} 至 {{ dateOnly(item.end_at) }}</text>
         <view class="row foot-row">
           <text class="badge" :class="item.status">{{ serviceStatusLabel[item.status] || item.status }}</text>
-          <text class="link danger" @tap="removeService(item)">删除</text>
+          <text v-if="session.isOwner" class="link danger" @tap="removeService(item)">删除</text>
         </view>
         <text v-if="item.note" class="meta">{{ item.note }}</text>
       </view>

@@ -57,6 +57,8 @@ func main() {
 	})
 
 	// 多老师账号：登录公开；成员管理仅 owner。
+	authSrv.Uploads = biz.NewUploads("cloud://"+cfg.CloudEnv, cfg.JWTSecret, data.NewCloudObjects(cfg.CloudEnv))
+	router.POST("/api/v1/uploads", authSrv.IssueUpload)
 	router.POST("/api/v1/auth/login", authSrv.Login)
 	router.POST("/api/v1/auth/staff/login", authSrv.Login)
 	router.POST("/api/v1/auth/bind-request", authSrv.RequestBind)
@@ -194,6 +196,7 @@ func main() {
 	router.POST("/api/v1/lesson-accounts/{studentID}/purchase", authSrv.PurchaseLessonHours)
 	router.POST("/api/v1/lesson-accounts/{studentID}/adjust", authSrv.AdjustLessonHours)
 	router.DELETE("/api/v1/lesson-accounts/{studentID}", authSrv.DeleteLessonAccount)
+	router.POST("/api/v1/lesson-accounts/{studentID}/entries/{entryID}/reverse", authSrv.ReverseLesson)
 	router.GET("/api/v1/lesson-ledger", authSrv.ListLessonLedger)
 	router.GET("/api/v1/portal/lesson-account", authSrv.PortalLessonAccount)
 
@@ -261,7 +264,7 @@ func main() {
 				go subs.RunWorker(ctx)
 			}
 			if notices != nil {
-				go runNoticeRenotify(ctx, notices, logger)
+				go runNoticeRenotify(ctx, notices, logger, db)
 			}
 			return nil
 		}),
@@ -300,7 +303,7 @@ func buildServices(cfg conf.Config, logger *slog.Logger) (*service.Server, *biz.
 		os.Exit(1)
 	}
 	if seeded {
-		logger.Info("已创建初始负责人", "phone", cfg.BootstrapPhone)
+		logger.Info("已创建初始负责人")
 	} else if cfg.BootstrapPhone == "" {
 		logger.Warn("库中没有老师账号，且未配置 HM_BOOTSTRAP_PHONE/HM_BOOTSTRAP_PASSWORD；请配置后重启")
 	}
@@ -343,10 +346,13 @@ func buildServices(cfg conf.Config, logger *slog.Logger) (*service.Server, *biz.
 }
 
 // runNoticeRenotify 每 10 分钟为超过 48 小时未确认的回执再推一次（AF-15，只推一次）。
-func runNoticeRenotify(ctx context.Context, notices *biz.NoticeUsecase, logger *slog.Logger) {
+func runNoticeRenotify(ctx context.Context, notices *biz.NoticeUsecase, logger *slog.Logger, db *gorm.DB) {
 	ticker := time.NewTicker(10 * time.Minute)
 	defer ticker.Stop()
 	for {
+		if err := data.NotifyExpiring(ctx, db); err != nil {
+			logger.Warn("课时到期提醒失败", "error", err)
+		}
 		if receipts, err := notices.RenotifyDue(ctx, time.Now()); err != nil {
 			logger.Warn("通知回执再推失败", "error", err)
 		} else if len(receipts) > 0 {

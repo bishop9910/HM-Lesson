@@ -71,6 +71,8 @@ const loading = ref(true);
 const error = ref("");
 const submitting = ref("");
 const weekOffset = ref(0);
+const focusId = ref("");
+let requestId = 0;
 
 const statusLabel: Record<string, string> = {
   pending: "待审核",
@@ -149,44 +151,54 @@ function dayLessons(date: string): Schedule[] {
 
 function shiftWeek(delta: number): void {
   weekOffset.value += delta;
-  void loadSchedules();
+  void loadStudent();
 }
 
-async function loadBase(): Promise<void> {
-  const [home, slotRes, bookingRes] = await Promise.all([
-    request<{ students: Student[] }>("/api/v1/portal/home", "GET", undefined, "guardian"),
-    request<{ items: Slot[] }>("/api/v1/portal/slots", "GET", undefined, "guardian"),
-    request<{ items: Booking[] }>("/api/v1/portal/bookings", "GET", undefined, "guardian"),
-  ]);
-  students.value = home.students;
-  slots.value = slotRes.items;
-  bookings.value = bookingRes.items;
-  activeStudent.value = resolveStudentId(students.value, activeStudent.value);
-  writeSelectedStudentId(activeStudent.value);
-}
-
-async function loadSchedules(): Promise<void> {
-  if (!activeStudent.value) {
-    schedules.value = [];
-    return;
-  }
+async function loadStudent(): Promise<void> {
+  const version = ++requestId;
+  const id = activeStudent.value;
+  bookings.value = [];
+  schedules.value = [];
+  if (!id) return;
   const days = weekDays.value;
-  const res = await request<{ items: Schedule[] }>(
-    `/api/v1/portal/schedules?student_id=${activeStudent.value}&from=${days[0].date}&to=${days[6].date}`,
-    "GET",
-    undefined,
-    "guardian",
-  );
-  schedules.value = res.items;
-}
-
-async function load(): Promise<void> {
+  const query = `student_id=${encodeURIComponent(id)}`;
   loading.value = true;
   error.value = "";
   try {
-    await loadBase();
-    await loadSchedules();
+    const [records, lessons] = await Promise.all([
+      request<{ items: Booking[] }>(`/api/v1/portal/bookings?${query}`, "GET", undefined, "guardian"),
+      request<{ items: Schedule[] }>(
+        `/api/v1/portal/schedules?${query}&from=${days[0].date}&to=${days[6].date}`, "GET", undefined, "guardian",
+      ),
+    ]);
+    if (version !== requestId) return;
+    bookings.value = records.items.filter((row) => row.student_id === id)
+      .sort((a, b) => Number(b.id === focusId.value) - Number(a.id === focusId.value));
+    schedules.value = lessons.items;
   } catch (e) {
+    if (version === requestId) error.value = e instanceof ApiError ? e.message : "读取预约与课表失败";
+  } finally {
+    if (version === requestId) loading.value = false;
+  }
+}
+
+async function load(): Promise<void> {
+  const version = ++requestId;
+  loading.value = true;
+  error.value = "";
+  try {
+    const [home, slotRes] = await Promise.all([
+      request<{ students: Student[] }>("/api/v1/portal/home", "GET", undefined, "guardian"),
+      request<{ items: Slot[] }>("/api/v1/portal/slots", "GET", undefined, "guardian"),
+    ]);
+    if (version !== requestId) return;
+    students.value = home.students;
+    slots.value = slotRes.items;
+    activeStudent.value = resolveStudentId(students.value, activeStudent.value);
+    writeSelectedStudentId(activeStudent.value);
+    if (activeStudent.value) await loadStudent();
+  } catch (e) {
+    if (version !== requestId) return;
     if (e instanceof ApiError && e.status === 401) {
       uni.removeStorageSync("hm_guardian_token");
       uni.reLaunch({ url: "/pages/guardian-login/index" });
@@ -194,28 +206,24 @@ async function load(): Promise<void> {
     }
     error.value = e instanceof ApiError ? e.message : "加载失败";
   } finally {
-    loading.value = false;
+    if (version === requestId) loading.value = false;
   }
 }
 
-async function pickStudent(id: string): Promise<void> {
+function pickStudent(id: string): void {
+  if (submitting.value || id === activeStudent.value) return;
   activeStudent.value = id;
   writeSelectedStudentId(id);
-  try {
-    await loadSchedules();
-  } catch {
-    // 课表加载失败不影响预约区。
-  }
+  focusId.value = "";
+  void loadStudent();
 }
 
-async function switchTab(next: "slots" | "schedule"): Promise<void> {
+function switchTab(next: "slots" | "schedule"): void {
   tab.value = next;
-  if (next === "schedule" && schedules.value.length === 0) {
-    await loadSchedules();
-  }
 }
 
 async function book(slot: Slot): Promise<void> {
+  if (submitting.value) return;
   if (!activeStudent.value) {
     uni.showToast({ title: "请先选择学员", icon: "none" });
     return;
@@ -240,7 +248,7 @@ async function book(slot: Slot): Promise<void> {
       "guardian",
     );
     uni.showToast({ title: "已提交，等老师确认", icon: "success" });
-    await loadBase();
+    await load();
   } catch (e) {
     uni.showToast({ title: e instanceof ApiError ? e.message : "预约失败", icon: "none" });
   } finally {
@@ -249,24 +257,36 @@ async function book(slot: Slot): Promise<void> {
 }
 
 async function cancel(booking: Booking): Promise<void> {
+  if (submitting.value) return;
   const res = await uni.showModal({
     title: "撤回预约",
     content: `撤回 ${fmt(booking.start_at)} 的预约？`,
     confirmText: "撤回",
   });
   if (!res.confirm) return;
+  submitting.value = booking.id;
   try {
     await request(`/api/v1/portal/bookings/${booking.id}/cancel`, "POST", {}, "guardian");
     uni.showToast({ title: "已撤回", icon: "success" });
-    await loadBase();
+    await load();
   } catch (e) {
     uni.showToast({ title: e instanceof ApiError ? e.message : "撤回失败", icon: "none" });
+  } finally {
+    submitting.value = "";
   }
 }
 
 onLoad((query) => {
   const fromQuery = typeof query?.student_id === "string" ? query.student_id : "";
   activeStudent.value = fromQuery || readSelectedStudentId();
+  focusId.value = query?.focus ?? "";
+  if (query?.date) {
+    const date = new Date(query.date + "T12:00:00");
+    if (!Number.isNaN(date.getTime())) {
+      weekOffset.value = Math.floor((date.getTime() - mondayOf(0).getTime()) / 604800000);
+      tab.value = "schedule";
+    }
+  }
 });
 
 onShow(load);
@@ -294,7 +314,7 @@ onShow(load);
         <view class="head">
           <view>
             <text class="title">预约与课表</text>
-            <text class="sub">{{ currentStudent?.name }} · 老师确认后生效</text>
+            <text class="sub">{{ currentStudent?.name }} · {{ tab === 'slots' ? '预约需老师审核' : '老师排课 · 仅供查看' }}</text>
           </view>
         </view>
 
@@ -302,7 +322,7 @@ onShow(load);
           <view class="tab" :class="{ on: tab === 'slots' }" @tap="switchTab('slots')">
             可预约时段<text v-if="openCount" class="tab-badge">{{ openCount }}</text>
           </view>
-          <view class="tab" :class="{ on: tab === 'schedule' }" @tap="switchTab('schedule')">我的课表</view>
+          <view class="tab" :class="{ on: tab === 'schedule' }" @tap="switchTab('schedule')">只读周课表</view>
         </view>
 
         <template v-if="tab === 'slots'">
@@ -337,7 +357,7 @@ onShow(load);
             <text class="empty-title">还没有预约记录</text>
             <text class="empty-sub">选一个可预约时段提交，老师确认后会通知你。</text>
           </view>
-          <view v-for="item in bookings" :key="item.id" class="card">
+          <view v-for="item in bookings" :key="item.id" class="card" :class="{ focused: item.id === focusId }">
             <view class="row">
               <text class="when">{{ fmt(item.start_at) }}</text>
               <text class="badge" :class="item.status">{{ statusLabel[item.status] ?? item.status }}</text>
@@ -379,7 +399,7 @@ onShow(load);
               <text class="day-title">{{ day.label }} · {{ day.short }}</text>
               <text v-if="day.isToday" class="today-tag">今天</text>
             </view>
-            <view v-for="item in dayLessons(day.date)" :key="item.id" class="card">
+            <view v-for="item in dayLessons(day.date)" :key="item.id" class="card" :class="{ focused: item.id === focusId }">
               <view class="row">
                 <text class="when">{{ item.start_time }} – {{ item.end_time }}</text>
                 <text class="badge" :class="item.attendance">{{ attendanceLabel[item.attendance] ?? "待上课" }}</text>
@@ -445,4 +465,5 @@ onShow(load);
 .today-tag { font-size: 20rpx; color: $hm-primary-strong; background: rgba($hm-primary, 0.1); border-radius: 8rpx; padding: 2rpx 10rpx; }
 .hint { color: $hm-muted; text-align: center; padding: 40rpx 0; font-size: 25rpx; }
 .hint.error { color: $hm-danger; }
+.card.focused { border-color: $hm-primary; }
 </style>

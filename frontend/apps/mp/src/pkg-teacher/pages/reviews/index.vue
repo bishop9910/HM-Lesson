@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import { onShow } from "@dcloudio/uni-app";
+import { computed, nextTick, ref } from "vue";
+import { useReviewQueue } from "../../review-queue";
+import { onPageScroll, onShow, onUnload } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
 import {
   STUDENT_GRADE_FILTERS,
@@ -21,6 +22,12 @@ interface Assignment {
   due_at?: string;
   submission?: { text: string; file_ids: string[]; is_late: boolean };
 }
+
+const queue = useReviewQueue();
+let scroll = 0;
+let restore = 0;
+onPageScroll(event => { scroll = event.scrollTop; });
+onUnload(() => queue.$reset());
 
 const items = ref<Assignment[]>([]);
 const students = ref<StudentLike[]>([]);
@@ -51,7 +58,8 @@ function fmt(iso?: string): string {
 }
 
 async function load(): Promise<void> {
-  loading.value = true;
+  loading.value = !items.value.length;
+  queue.$reset();
   error.value = "";
   try {
     const [reviewRes, studentRes] = await Promise.all([
@@ -60,6 +68,11 @@ async function load(): Promise<void> {
     ]);
     items.value = reviewRes.items;
     students.value = studentRes.items;
+    if (restore) {
+      await nextTick();
+      uni.pageScrollTo({ scrollTop: restore, duration: 0 });
+      restore = 0;
+    }
   } catch (e) {
     error.value = e instanceof ApiError ? e.message : "加载失败";
   } finally {
@@ -68,7 +81,9 @@ async function load(): Promise<void> {
 }
 
 function open(a: Assignment): void {
-  uni.navigateTo({ url: `/pkg-teacher/pages/task/index?id=${a.task_id}` });
+  restore = scroll;
+  queue.start(filteredItems.value, a.id);
+  uni.navigateTo({ url: `/pkg-teacher/pages/task/index?id=${a.task_id}&queue=1` });
 }
 
 onShow(load);
@@ -80,27 +95,17 @@ onShow(load);
       <text class="title">待批阅</text>
       <text class="sub">{{ filteredItems.length }} / {{ items.length }} 份</text>
     </view>
-    <view class="filters">
-      <view
-        v-for="g in STUDENT_GROUP_FILTERS"
-        :key="g.value"
-        class="chip"
-        :class="{ on: filterGroup === g.value }"
-        @tap="filterGroup = g.value"
-      >
-        {{ g.label }}
-      </view>
-    </view>
-    <view class="filters">
-      <view
-        v-for="g in STUDENT_GRADE_FILTERS"
-        :key="g.value"
-        class="chip"
-        :class="{ on: filterGrade === g.value }"
-        @tap="filterGrade = g.value"
-      >
-        {{ g.label }}
-      </view>
+    <view class="hm-filters">
+      <picker class="hm-field" :class="{ active: filterGroup }" :range="STUDENT_GROUP_FILTERS" range-key="label"
+        :value="STUDENT_GROUP_FILTERS.findIndex(g => g.value === filterGroup)"
+        @change="filterGroup = STUDENT_GROUP_FILTERS[Number($event.detail.value)].value">
+        {{ STUDENT_GROUP_FILTERS.find(g => g.value === filterGroup)?.label }} <wd-icon name="arrow-down" />
+      </picker>
+      <picker class="hm-field" :class="{ active: filterGrade }" :range="STUDENT_GRADE_FILTERS" range-key="label"
+        :value="STUDENT_GRADE_FILTERS.findIndex(g => g.value === filterGrade)"
+        @change="filterGrade = STUDENT_GRADE_FILTERS[Number($event.detail.value)].value">
+        {{ STUDENT_GRADE_FILTERS.find(g => g.value === filterGrade)?.label }} <wd-icon name="arrow-down" />
+      </picker>
     </view>
     <view v-if="loading" class="hint">加载中…</view>
     <view v-else-if="error" class="hint error" @tap="load">{{ error }}，点此重试</view>
@@ -129,9 +134,6 @@ onShow(load);
 .head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 20rpx; }
 .title { font-size: 34rpx; font-weight: 700; }
 .sub { color: $hm-muted; font-size: 24rpx; }
-.filters { display: flex; flex-wrap: wrap; gap: 12rpx; margin-bottom: 14rpx; }
-.chip { padding: 10rpx 20rpx; border: 1rpx solid $hm-rule; border-radius: 999rpx; font-size: 23rpx; color: $hm-muted; background: $hm-surface; }
-.chip.on { color: #fff; background: $hm-primary-strong; border-color: $hm-primary-strong; }
 .card { background: $hm-surface; border: 1rpx solid $hm-rule; border-radius: 10rpx; padding: 24rpx; margin-bottom: 18rpx; }
 .row { display: flex; justify-content: space-between; }
 .name { font-size: 29rpx; font-weight: 600; }

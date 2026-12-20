@@ -8,7 +8,8 @@ onLaunch(() => {
 </script>
 
 <style lang="scss">
-@import "@/styles/tokens.scss";
+@use "@/styles/tokens.scss" as *;
+@use "@/styles/workspace.scss";
 
 page {
   background: $hm-bg;

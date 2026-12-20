@@ -128,6 +128,9 @@ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'active',?)`,
 				s.Attendance, s.Rating, s.Note, string(photos), string(homework), string(extra), s.CreatedBy).Error; err != nil {
 				return err
 			}
+			if err := checkScheduleSlot(tx, s.ID); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -146,8 +149,8 @@ WHERE cs.status = 'active' AND cs.schedule_date = ? AND cs.start_time < ? AND cs
 		allowedClass = 1
 	}
 	if teacherID != "" {
-		q += ` OR (cs.teacher_id = ? AND NOT (? = 1 AND ct.mode = 'class' AND cs.course = ?))`
-		args = append(args, teacherID, allowedClass, course)
+		q += ` OR (cs.teacher_id = ? AND NOT (? = 1 AND COALESCE(ct.mode,'') = 'class' AND cs.course = ? AND cs.start_time=? AND cs.end_time=?))`
+		args = append(args, teacherID, allowedClass, course, start, end)
 	}
 	q += `)`
 	if excludeID != "" {
@@ -161,81 +164,68 @@ WHERE cs.status = 'active' AND cs.schedule_date = ? AND cs.start_time < ? AND cs
 	return count > 0, nil
 }
 
-// ConsumeLesson 幂等扣 1 课时：先锁课表行，已扣过直接返回；余额不足/过期只标记出勤不扣课时。
-func (r *scheduleRepo) ConsumeLesson(ctx context.Context, scheduleID, operatorID string) (*biz.ScheduleConsume, error) {
-	var result *biz.ScheduleConsume
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var studentID string
-		var ledgerID sql.NullString
-		row := tx.Raw(`SELECT student_id, lesson_ledger_id FROM course_schedules WHERE id = ? FOR UPDATE`, scheduleID).Row()
-		if err := row.Scan(&studentID, &ledgerID); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return biz.ErrScheduleNotFound
-			}
-			return err
+// 调用方在同一事务内写点名。锁定排课后再锁账户，重复请求复用原流水。
+func consumeSchedule(tx *gorm.DB, scheduleID, operatorID string) error {
+	var studentID string
+	var ledgerID sql.NullString
+	row := tx.Raw(`SELECT student_id, lesson_ledger_id FROM course_schedules WHERE id = ? FOR UPDATE`, scheduleID).Row()
+	if err := row.Scan(&studentID, &ledgerID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return biz.ErrScheduleNotFound
 		}
-		if ledgerID.Valid && ledgerID.String != "" {
-			var balance float64
-			_ = tx.Raw(`SELECT COALESCE(SUM(balance_hours),0) FROM lesson_accounts
-				WHERE student_id = ? AND status = 'active'`, studentID).Row().Scan(&balance)
-			result = &biz.ScheduleConsume{Consumed: true, LedgerID: ledgerID.String, BalanceHours: balance}
-			return nil
-		}
-		if err := tx.Exec(`INSERT IGNORE INTO lesson_accounts (student_id, purchased_hours, used_hours, balance_hours, status)
+		return err
+	}
+	if ledgerID.Valid && ledgerID.String != "" {
+		return nil
+	}
+	if err := tx.Exec(`INSERT IGNORE INTO lesson_accounts (student_id, purchased_hours, used_hours, balance_hours, status)
 			VALUES (?, 0, 0, 0, 'active')`, studentID).Error; err != nil {
-			return mapFKError(err)
-		}
-		var purchased, used, balance float64
-		var status string
-		var validUntil sql.NullTime
-		if err := tx.Raw(`SELECT purchased_hours, used_hours, balance_hours, status, valid_until
+		return mapFKError(err)
+	}
+	var purchased, used, balance float64
+	var status string
+	var validUntil sql.NullTime
+	if err := tx.Raw(`SELECT purchased_hours, used_hours, balance_hours, status, valid_until
 			FROM lesson_accounts WHERE student_id = ? FOR UPDATE`, studentID).Row().
-			Scan(&purchased, &used, &balance, &status, &validUntil); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return biz.ErrLessonAccountNotFound
-			}
-			return err
+		Scan(&purchased, &used, &balance, &status, &validUntil); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return biz.ErrLessonAccountNotFound
 		}
-		reason := ""
-		if status == biz.LessonExpired || (validUntil.Valid && validUntil.Time.Before(time.Now().UTC())) {
-			reason = "课时已过期，未扣课时"
-		} else if balance < 1 {
-			reason = "课时余额不足，未扣课时"
-		}
-		if reason != "" {
-			result = &biz.ScheduleConsume{Consumed: false, BalanceHours: balance, Reason: reason}
-			return tx.Exec(`UPDATE course_schedules SET attendance = 'present' WHERE id = ?`, scheduleID).Error
-		}
-		newLedgerID := biz.NewID()
-		balanceAfter := math.Round((balance-1)*100) / 100
-		newStatus := biz.LessonActive
-		if balanceAfter <= 0 {
-			newStatus = biz.LessonExhausted
-		}
-		now := time.Now().UTC()
-		if err := tx.Exec(`INSERT INTO lesson_ledger
+		return err
+	}
+	if err := checkOtherCharge(tx, studentID, scheduleID, false); err != nil {
+		return err
+	}
+	if !biz.CanConsumeHours(status, balance, 1, validUntil.Time, time.Now()) {
+		return nil
+	}
+	newLedgerID := biz.NewID()
+	balanceAfter := math.Round((balance-1)*100) / 100
+	if err := notifyLowBalance(tx, studentID, balance, balanceAfter); err != nil {
+		return err
+	}
+	newStatus := biz.LessonActive
+	if balanceAfter <= 0 {
+		newStatus = biz.LessonExhausted
+	}
+	now := time.Now().UTC()
+	if err := tx.Exec(`INSERT INTO lesson_ledger
 			(id, student_id, type, delta_hours, balance_after, ref_type, ref_id, reason, operator_id, occurred_at)
 			VALUES (?, ?, ?, ?, ?, 'schedule', ?, ?, ?, ?)`,
-			newLedgerID, studentID, biz.LedgerConsume, -1.0, balanceAfter, scheduleID,
-			"排课点名消课", operatorID, now).Error; err != nil {
-			return err
-		}
-		if err := tx.Exec(`UPDATE lesson_accounts SET used_hours = ?, balance_hours = ?, status = ?, updated_at = NOW(3)
-			WHERE student_id = ?`, math.Round((used+1)*100)/100, balanceAfter, newStatus, studentID).Error; err != nil {
-			return err
-		}
-		if err := tx.Exec(`UPDATE course_schedules
-			SET attendance = 'present', lesson_ledger_id = ?, consumed_at = NOW(3) WHERE id = ?`,
-			newLedgerID, scheduleID).Error; err != nil {
-			return err
-		}
-		result = &biz.ScheduleConsume{Consumed: true, LedgerID: newLedgerID, BalanceHours: balanceAfter}
-		return nil
-	})
-	if err != nil {
-		return nil, err
+		newLedgerID, studentID, biz.LedgerConsume, -1.0, balanceAfter, scheduleID,
+		"排课点名消课", operatorID, now).Error; err != nil {
+		return err
 	}
-	return result, nil
+	if err := tx.Exec(`UPDATE lesson_accounts SET used_hours = ?, balance_hours = ?, status = ?, updated_at = NOW(3)
+			WHERE student_id = ?`, math.Round((used+1)*100)/100, balanceAfter, newStatus, studentID).Error; err != nil {
+		return err
+	}
+	if err := tx.Exec(`UPDATE course_schedules
+			SET attendance = 'present', lesson_ledger_id = ?, consumed_at = NOW(3) WHERE id = ?`,
+		newLedgerID, scheduleID).Error; err != nil {
+		return err
+	}
+	return nil
 }
 
 func (r *scheduleRepo) Update(ctx context.Context, id string, in biz.UpdateScheduleInput) error {
@@ -305,11 +295,14 @@ func (r *scheduleRepo) Update(ctx context.Context, id string, in biz.UpdateSched
 			Course    string
 			Date      time.Time
 			StartTime string
+			EndTime   string
+			TeacherID string
+			Room      string
 			Rating    sql.NullString
 			Note      sql.NullString
 		}
-		if err := tx.Raw(`SELECT student_id, course, schedule_date AS date, start_time, rating, note
-			FROM course_schedules WHERE id = ?`, id).Scan(&before).Error; err != nil {
+		if err := tx.Raw(`SELECT student_id, course, schedule_date AS date, start_time,end_time,COALESCE(teacher_id,'') AS teacher_id,room,rating, note
+			FROM course_schedules WHERE id = ? FOR UPDATE`, id).Scan(&before).Error; err != nil {
 			return err
 		}
 		if before.StudentID == "" {
@@ -318,6 +311,21 @@ func (r *scheduleRepo) Update(ctx context.Context, id string, in biz.UpdateSched
 		res := tx.Exec(`UPDATE course_schedules SET `+strings.Join(sets, ", ")+` WHERE id = ?`, args...)
 		if res.Error != nil {
 			return res.Error
+		}
+		if (in.Course != nil && *in.Course != before.Course) || (in.Date != nil && *in.Date != before.Date.Format("2006-01-02")) ||
+			(in.StartTime != nil && *in.StartTime != before.StartTime[:5]) || (in.EndTime != nil && *in.EndTime != before.EndTime[:5]) ||
+			(in.TeacherID != nil && *in.TeacherID != before.TeacherID) || (in.Room != nil && *in.Room != before.Room) {
+			if err := alertGuardians(tx, before.StudentID, "schedule_change", "课程安排已调整", before.Course+" · 请查看最新课表", "schedule", id); err != nil {
+				return err
+			}
+			if err := checkScheduleSlot(tx, id); err != nil {
+				return err
+			}
+		}
+		if in.ConsumeBy != "" {
+			if err := consumeSchedule(tx, id, in.ConsumeBy); err != nil {
+				return err
+			}
 		}
 		// 课堂表现（评分/评语）发生变化时，给绑定家长写站内反馈；点名、照片等更新不打扰家长。
 		rating := before.Rating.String
@@ -369,14 +377,20 @@ func classroomRatingLabel(rating string) string {
 }
 
 func (r *scheduleRepo) Delete(ctx context.Context, id string) error {
-	res := r.db.WithContext(ctx).Exec(`DELETE FROM course_schedules WHERE id = ?`, id)
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return biz.ErrScheduleNotFound
-	}
-	return nil
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var student, body string
+		err := tx.Raw(`SELECT student_id,CONCAT(course,' · ',schedule_date,' ',start_time) FROM course_schedules WHERE id=? FOR UPDATE`, id).Row().Scan(&student, &body)
+		if errors.Is(err, sql.ErrNoRows) {
+			return biz.ErrScheduleNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if err := alertGuardians(tx, student, "schedule_cancel", "课程已取消", body, "lesson", student); err != nil {
+			return err
+		}
+		return tx.Exec("DELETE FROM course_schedules WHERE id=?", id).Error
+	})
 }
 
 func (r *scheduleRepo) ListTeachers(ctx context.Context) ([]biz.ScheduleTeacher, error) {

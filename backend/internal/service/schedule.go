@@ -229,6 +229,15 @@ func (s *Server) UpdateSchedule(ctx khttp.Context) error {
 	if err := ctx.Bind(&req); err != nil {
 		return fail(ctx, http.StatusBadRequest, "BAD_REQUEST", "请求格式错误")
 	}
+	if req.Photos != nil && len(*req.Photos) > 0 {
+		previous, err := s.schedules.Get(ctx, ctx.Vars().Get("id"))
+		if err != nil {
+			return mapScheduleError(ctx, err)
+		}
+		if err := s.checkFiles(ctx, actor.ID, "submissions", *req.Photos, previous.Photos); err != nil {
+			return err
+		}
+	}
 	updated, err := s.schedules.Update(ctx, actor.ID, ctx.Vars().Get("id"), biz.UpdateScheduleInput{
 		Course: req.Course, TeacherID: req.TeacherID, Date: req.Date,
 		StartTime: req.StartTime, EndTime: req.EndTime, Room: req.Room,
@@ -315,6 +324,8 @@ func mapScheduleError(ctx khttp.Context, err error) error {
 	switch {
 	case errors.Is(err, biz.ErrScheduleNotFound):
 		return fail(ctx, http.StatusNotFound, "SCHEDULE_NOT_FOUND", "课程不存在")
+	case errors.Is(err, biz.ErrLessonAlreadyCharged):
+		return fail(ctx, 409, "LESSON_ALREADY_CHARGED", "同一时段已有消课流水，请核对记录")
 	case errors.Is(err, biz.ErrScheduleConflict):
 		return fail(ctx, http.StatusConflict, "SCHEDULE_CONFLICT", "该学员或老师在这个时间段已有课")
 	case errors.Is(err, biz.ErrScheduleGradeMismatch):

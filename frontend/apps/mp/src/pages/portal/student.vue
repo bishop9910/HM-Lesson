@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { ref } from "vue";
 import { onLoad } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
 
@@ -12,6 +12,7 @@ interface Student {
   status: string;
 }
 interface Task {
+  task_status: string;
   id: string;
   title: string;
   status: string;
@@ -26,6 +27,7 @@ interface Lesson {
   created_at: string;
 }
 interface Detail {
+  pending_tasks: number;
   student: Student;
   tasks: Task[];
   balance_hours: number;
@@ -41,6 +43,17 @@ interface Observation {
 
 const id = ref("");
 const detail = ref<Detail | null>(null);
+interface ServicePeriod {
+  id: string;
+  name: string;
+  start_at: string;
+  end_at: string;
+  status: string;
+  remaining_days: number;
+}
+
+const periods = ref<ServicePeriod[]>([]);
+const focusId = ref("");
 const observations = ref<Observation[]>([]);
 const loading = ref(false);
 const errorText = ref("");
@@ -68,21 +81,23 @@ const obsLabels: Record<string, string> = {
   communication: "沟通记录",
   other: "其他",
 };
-const pendingCount = computed(
-  () => detail.value?.tasks.filter((t) => t.status === "pending" || t.status === "returned").length ?? 0,
-);
+function openRecording(): void {
+  uni.navigateTo({ url: `/pages/portal/recording?student_id=${encodeURIComponent(id.value)}` });
+}
 
 async function load(): Promise<void> {
   if (!id.value) return;
   loading.value = true;
   errorText.value = "";
   try {
-    const [d, o] = await Promise.all([
+    const [d, o, services] = await Promise.all([
       request<Detail>(`/api/v1/portal/students/${id.value}`, "GET", undefined, "guardian"),
       request<{ items: Observation[] }>(`/api/v1/portal/students/${id.value}/observations`, "GET", undefined, "guardian"),
+      request<{ items: ServicePeriod[] }>(`/api/v1/portal/recording-services?student_id=${encodeURIComponent(id.value)}`, "GET", undefined, "guardian"),
     ]);
+    periods.value = services.items;
     detail.value = d;
-    observations.value = o.items || [];
+    observations.value = (o.items || []).sort((a, b) => Number(b.id === focusId.value) - Number(a.id === focusId.value));
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       uni.removeStorageSync("hm_guardian_token");
@@ -96,6 +111,7 @@ async function load(): Promise<void> {
 }
 
 onLoad((options) => {
+  focusId.value = options?.observation ?? "";
   id.value = options?.id ?? "";
   void load();
 });
@@ -123,8 +139,25 @@ function goBack(): void {
 
       <view class="section">
         <view class="section-head">
+          <text class="section-title">录播服务</text>
+          <text class="section-sub" @tap="openRecording">录播练习与反馈 ›</text>
+        </view>
+        <view v-if="!periods.length" class="hint">暂无录播服务。</view>
+        <view v-for="period in periods" :key="period.id" class="row">
+          <view class="row-main">
+            <text class="row-title">{{ period.name }}</text>
+            <text class="row-sub">{{ period.start_at.slice(0, 10) }} 至 {{ period.end_at.slice(0, 10) }}</text>
+          </view>
+          <text class="tag" :class="{ expiring: period.status === 'active' && period.remaining_days <= 7 }">
+            {{ period.status === "ended" ? "已结束" : period.status === "upcoming" ? "未开始" : `剩余 ${period.remaining_days} 天` }}
+          </text>
+        </view>
+      </view>
+
+      <view class="section">
+        <view class="section-head">
           <text class="section-title">作业</text>
-          <text class="section-sub">待完成 {{ pendingCount }}</text>
+          <text class="section-sub">待完成 {{ detail.pending_tasks }}</text>
         </view>
         <view v-if="!detail.tasks.length" class="hint">暂时没有作业。</view>
         <view v-for="task in detail.tasks" :key="task.id" class="row">
@@ -132,7 +165,7 @@ function goBack(): void {
             <text class="row-title">{{ task.title }}</text>
             <text class="row-sub">{{ task.due_at ? `截止 ${task.due_at.slice(0, 10)}` : "未设截止" }}</text>
           </view>
-          <text class="tag">{{ statusLabels[task.status] || task.status }}</text>
+          <text class="tag">{{ task.task_status === "closed" ? "已关闭" : statusLabels[task.status] || task.status }}</text>
         </view>
       </view>
 
@@ -143,6 +176,7 @@ function goBack(): void {
         </view>
         <view v-if="!observations.length" class="hint">老师还没有填写学情。</view>
         <view v-for="item in observations" :key="item.id" class="obs">
+          <text v-if="item.id === focusId" class="tag">本条反馈</text>
           <view class="row">
             <text class="obs-tag">{{ obsLabels[item.category] || item.category }}</text>
             <text class="row-sub">{{ item.observed_at?.slice(0, 10) }}</text>
@@ -334,4 +368,5 @@ function goBack(): void {
   background: $hm-surface;
   border: 1rpx solid $hm-border;
 }
+.tag.expiring { color: $hm-danger; }
 </style>

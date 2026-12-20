@@ -1033,7 +1033,7 @@ func (r *crmRepo) PortalHome(ctx context.Context, guardianID string) (*biz.Porta
 			args = append(args, id)
 		}
 		_ = r.db.WithContext(ctx).Raw(
-			`SELECT COUNT(*) FROM task_assignments WHERE status='pending' AND student_id IN (`+placeholders+`)`, args...).
+			`SELECT COUNT(*) FROM task_assignments a JOIN tasks t ON t.id=a.task_id WHERE t.status='published' AND a.status IN ('pending','returned') AND a.student_id IN (`+placeholders+`)`, args...).
 			Scan(&out.PendingTasks).Error
 		var balance sql.NullFloat64
 		_ = r.db.WithContext(ctx).Raw(
@@ -1077,16 +1077,11 @@ func (r *crmRepo) PortalHome(ctx context.Context, guardianID string) (*biz.Porta
 }
 
 func (r *crmRepo) PortalStudent(ctx context.Context, guardianID, studentID string) (*biz.PortalStudent, error) {
-	var allowed int
-	if err := r.db.WithContext(ctx).Raw(
-		`SELECT COUNT(*) FROM student_guardians sg
-		 JOIN guardians g ON g.id = sg.guardian_id
-		 WHERE sg.guardian_id = ? AND sg.student_id = ? AND g.status='active'`,
-		guardianID, studentID,
-	).Scan(&allowed).Error; err != nil {
+	ok, err := guardianStudentOK(r.db.WithContext(ctx), guardianID, studentID)
+	if err != nil {
 		return nil, err
 	}
-	if allowed == 0 {
+	if !ok {
 		return nil, biz.ErrStudentNotFound
 	}
 	var row studentRow
@@ -1097,22 +1092,32 @@ func (r *crmRepo) PortalStudent(ctx context.Context, guardianID, studentID strin
 		return nil, biz.ErrStudentNotFound
 	}
 	out := &biz.PortalStudent{Student: row.toBiz(), Tasks: []biz.PortalTask{}, Lessons: []biz.PortalLesson{}}
+	if err := r.db.WithContext(ctx).Raw(`SELECT COUNT(*) FROM task_assignments a
+		JOIN tasks t ON t.id=a.task_id WHERE a.student_id=? AND t.status='published'
+		AND a.status IN ('pending','returned')`, studentID).Scan(&out.PendingTasks).Error; err != nil {
+		return nil, err
+	}
+	if err := r.db.WithContext(ctx).Raw(`SELECT COUNT(*) FROM bookings b JOIN slots s ON s.id=b.slot_id
+		WHERE b.guardian_id=? AND b.student_id=? AND b.status='approved' AND s.start_at>NOW(3)`, guardianID, studentID).Scan(&out.UpcomingBookings).Error; err != nil {
+		return nil, err
+	}
 	var tasks []struct {
-		ID     string
-		Title  string
-		Status string
-		DueAt  sql.NullTime
+		TaskStatus string
+		ID         string
+		Title      string
+		Status     string
+		DueAt      sql.NullTime
 	}
 	if err := r.db.WithContext(ctx).Raw(
-		`SELECT ta.id, t.title, ta.status, t.due_at
+		`SELECT ta.id, t.title, ta.status,t.status AS task_status, t.due_at
 		 FROM task_assignments ta JOIN tasks t ON t.id = ta.task_id
-		 WHERE ta.student_id = ? ORDER BY ta.status='pending' DESC, t.due_at IS NULL, t.due_at ASC LIMIT 50`,
+		 WHERE ta.student_id = ? ORDER BY (t.status='published' AND ta.status IN ('pending','returned')) DESC, t.due_at IS NULL, t.due_at ASC LIMIT 50`,
 		studentID,
 	).Scan(&tasks).Error; err != nil {
 		return nil, err
 	}
 	for _, t := range tasks {
-		item := biz.PortalTask{ID: t.ID, Title: t.Title, Status: t.Status}
+		item := biz.PortalTask{TaskStatus: t.TaskStatus, ID: t.ID, Title: t.Title, Status: t.Status}
 		if t.DueAt.Valid {
 			v := t.DueAt.Time
 			item.DueAt = &v
@@ -1125,7 +1130,9 @@ func (r *crmRepo) PortalStudent(ctx context.Context, guardianID, studentID strin
 	}
 	if err := r.db.WithContext(ctx).Raw(
 		`SELECT balance_hours AS balance, valid_until AS expires_at FROM lesson_accounts WHERE student_id = ?`, studentID,
-	).Scan(&account).Error; err == nil {
+	).Scan(&account).Error; err != nil {
+		return nil, err
+	} else {
 		if account.Balance.Valid {
 			out.BalanceHours = account.Balance.Float64
 		}
@@ -1165,46 +1172,58 @@ func prefixColumns(prefix string) string {
 	return strings.Join(cols, ",")
 }
 
-func (r *crmRepo) UnreadNotifications(ctx context.Context, guardianID string, limit int) ([]biz.Notification, error) {
-	rows, err := r.db.WithContext(ctx).Raw(`
-SELECT id,kind,title,body,ref_type,ref_id,created_at,read_at
-FROM notifications
-WHERE guardian_id=? AND read_at IS NULL
-ORDER BY created_at DESC
-LIMIT ?`, guardianID, limit).Rows()
-	if err != nil {
-		return nil, err
+// Apply the same live binding and observation checks to history and read actions.
+const notificationScope = ` n.guardian_id=? AND EXISTS (SELECT 1 FROM guardians g WHERE g.id=n.guardian_id AND g.status='active')
+AND (n.student_id IS NULL OR EXISTS (SELECT 1 FROM student_guardians sg JOIN students st ON st.id=sg.student_id
+ WHERE sg.guardian_id=n.guardian_id AND sg.student_id=n.student_id AND st.archived_at IS NULL))
+AND (n.ref_type <> 'observation' OR EXISTS (SELECT 1 FROM student_observations o
+ WHERE o.id=n.ref_id AND o.student_id=n.student_id AND o.visible_to_guardian=1))`
+
+func (r *crmRepo) Notifications(ctx context.Context, guardianID, category string, all bool, offset, limit int) ([]biz.Notification, int, error) {
+	db := r.db.WithContext(ctx)
+	where := notificationScope
+	args := []interface{}{guardianID}
+	switch category {
+	case "task":
+		where += " AND n.ref_type IN ('task','assignment')"
+	case "observation", "schedule", "booking", "notice":
+		where += " AND n.ref_type=?"
+		args = append(args, category)
 	}
-	defer rows.Close()
+	if !all {
+		where += " AND n.read_at IS NULL"
+	}
+	var total int
+	if err := db.Raw("SELECT COUNT(*) FROM notifications n WHERE "+where, args...).Scan(&total).Error; err != nil {
+		return nil, 0, err
+	}
 	out := make([]biz.Notification, 0)
-	for rows.Next() {
-		var n biz.Notification
-		var readAt sql.NullTime
-		if err := rows.Scan(&n.ID, &n.Kind, &n.Title, &n.Body, &n.RefType, &n.RefID, &n.CreatedAt, &readAt); err != nil {
-			return nil, err
-		}
-		if readAt.Valid {
-			v := readAt.Time
-			n.ReadAt = &v
-		}
-		out = append(out, n)
-	}
-	return out, rows.Err()
+	err := db.Raw(`SELECT n.id,n.kind,n.title,n.body,n.ref_type,n.ref_id,n.created_at,n.read_at,
+		COALESCE(n.student_id,'') AS student_id, COALESCE(st.name,'') AS student_name,
+		COALESCE(a.id,'') AS assignment_id, COALESCE(DATE_FORMAT(cs.schedule_date,'%Y-%m-%d'),'') AS schedule_date
+		FROM notifications n LEFT JOIN students st ON st.id=n.student_id
+		LEFT JOIN task_assignments a ON n.ref_type='task' AND a.task_id=n.ref_id AND a.student_id=n.student_id
+		LEFT JOIN course_schedules cs ON n.ref_type='schedule' AND cs.id=n.ref_id AND cs.student_id=n.student_id
+		WHERE `+where+` ORDER BY n.created_at DESC,n.id DESC LIMIT ? OFFSET ?`, append(args, limit, offset)...).Scan(&out).Error
+	return out, total, err
 }
 
 func (r *crmRepo) MarkNotificationRead(ctx context.Context, guardianID, id string) error {
-	res := r.db.WithContext(ctx).Exec(
-		"UPDATE notifications SET read_at=NOW(3) WHERE id=? AND guardian_id=? AND read_at IS NULL", id, guardianID)
-	if res.Error != nil {
+	db := r.db.WithContext(ctx)
+	res := db.Exec("UPDATE notifications n SET read_at=NOW(3) WHERE "+notificationScope+" AND n.id=? AND n.read_at IS NULL", guardianID, id)
+	if res.Error != nil || res.RowsAffected > 0 {
 		return res.Error
 	}
-	if res.RowsAffected == 0 {
+	var count int
+	if err := db.Raw("SELECT COUNT(*) FROM notifications n WHERE "+notificationScope+" AND n.id=?", guardianID, id).Scan(&count).Error; err != nil {
+		return err
+	}
+	if count == 0 {
 		return biz.ErrGuardianNotFound
 	}
 	return nil
 }
 
 func (r *crmRepo) MarkAllNotificationsRead(ctx context.Context, guardianID string) error {
-	return r.db.WithContext(ctx).Exec(
-		"UPDATE notifications SET read_at=NOW(3) WHERE guardian_id=? AND read_at IS NULL", guardianID).Error
+	return r.db.WithContext(ctx).Exec("UPDATE notifications n SET read_at=NOW(3) WHERE "+notificationScope+" AND n.read_at IS NULL", guardianID).Error
 }

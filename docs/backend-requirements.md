@@ -1,6 +1,6 @@
 # 后端需求与接口现状
 
-> 当前代码 `v1.9.1`（待发布），迁移 18 个。本文描述**已实现**的后端行为；未完成事项见 `TODO.md`，决策见 `docs/decisions.md`。
+> 仓库 `v1.9.1`，迁移 20 组。下文区分现行规则与已知实现差异。第二阶段范围见[路线图](roadmap.md)，进度见 [TODO](../TODO.md)。
 > 约定：所有写接口校验登录态；按学员维度的家长查询必须校验绑定（越权返回 404）；时间统一 UTC 存储，接口返回 RFC3339；ID 为 UUIDv7 字符串。
 
 ## 1. 范围
@@ -15,10 +15,10 @@
 | --- | --- | --- | --- | --- |
 | 登录/改密 | ✅ | ✅ | ✅ | ✅ |
 | 成员管理 | ✅ | ❌ | ❌ | ❌ |
-| 学员建档/编辑/归档/删除 | ✅ | 部分（不含收费/删除） | ❌ | ❌ |
+| 学员建档/编辑/归档/删除 | ✅ | 可删除学员档案，收费受限（ADR-046） | ❌ | ❌ |
 | 跟进记录 | ✅ | ❌ | ❌ | ❌ |
 | 任务/批阅/作业档案 | ✅ | ✅ | 仅自己孩子 | ❌ |
-| 排课表 / 历史预约时段 | ✅ | ✅ | 只读自己孩子课表 | ❌ |
+| 排课与预约 | ✅ | ✅ | 自己孩子的周课表只读，可提交预约并撤回待审申请 | ❌ |
 | 课时充值/调整/退课 | ✅ | ❌ | 只读 | ❌ |
 | 资料管理/可见范围 | ✅ | ✅（可见范围 owner） | 下载可见资料 | ❌ |
 | 通知发布/删除 | ✅ | ✅ | 回执 | ❌ |
@@ -37,7 +37,7 @@
   - 绑定码 6 位、7 天有效、一码一学员；重复绑定幂等返回 `already_bound`。
 - 绑定审批：`POST /api/v1/auth/bind-request` 提交手机号 → owner 在家长账号页选择学员审批（可设初始密码）→ 建绑定；也支持绑定码直接绑定。
 - 学员状态变化联动家长：有在读学员则 `active`，否则 `disabled`；删除学员只停用家长，不物理删除家长。
-- 学员/家长删除为硬删除并写审计；学员有课时流水时需 `?force=1` 才连流水删除。
+- 学员/家长删除为硬删除并写审计；学员有课时流水时需 `?force=1` 才连流水删除。 班课可由 owner/assistant 删除，课时账户整户删除仅限 owner（ADR-046）。
 
 ## 4. 学员与家长
 
@@ -67,19 +67,19 @@ submission: 每次重交 version+1，历史保留
 
 ## 6. 上课与课时
 
-> **2026-12-03 起（1.9.0，ADR-044）**：上课时间由老师在「排课表」直接设置（`course_schedules`），家长只读周课表。`slots`/`bookings` 第一版至今停写、只读（家长自助预约未启用）；家长课表接口为 `GET /api/v1/portal/schedules?student_id=&from=&to=`（guardian scope）。
+> ADR-048（Q40=A）已取代 ADR-044。家长自助预约和教师直接排课并存。家长周课表 `GET /api/v1/portal/schedules?student_id=&from=&to=` 仍为只读，按绑定范围校验。
 
 - 排课：老师选学员/课程/日期/起止时间/教室直接建课；支持 `repeat_weeks`（1–8），整批冲突则全部拒绝（409）。
 - 点名：`pending/present/leave/absent`；`present` 扣 1 课时，幂等；余额不足/已过期只标记已到、不扣，返回 `consume_note`；改回请假不自动退课时。
 - 课时账户：`lesson_accounts` 主键 `student_id`；余额只能由 `lesson_ledger` 推导；充值/调整/退课写流水。
 - 录播服务期：独立表 `recording_services`，学员级手工登记，剩余天数按 UTC 到期日计算，≤7 天前端标红。
-- 历史预约：`slots`（老师开放时段）与 `bookings`（家长申请/审核）仅为旧数据；家长提交/撤回路由已移除。
+- 预约：老师开放时段，家长为已绑定且课时有效的学员申请，提交即锁时段。待审可撤回，撤回或驳回释放时段。审核通过不自动写入排课表，完成扣课，缺席不扣。
 
 ## 7. 排课表
 
 - 独立 `course_schedules`：学员、课程、老师、日期、起止、教室、颜色、点名、评分、备注、照片、作业、补记。
 - 课程类型独立 `course_types`：owner 可新增/删除，创建时选授课形式 `mode`（`one_on_one`/`class`）；删除只删字典行，历史排课保留课程名，前端显示「未知课程」并可重选。`GET/POST /course-types`、`DELETE /course-types/{id}`。
-- 排课冲突：同一学员永远冲突；同一老师默认冲突，但同一时段、同一课程名的班课可排多名学员（按课程类型的 `mode` 判定）。
+- 排课冲突：同一学员永远冲突；同一老师默认冲突，但同一时段、同一课程名的班课可排多名学员（按课程类型的 `mode` 判定）。 班课要求同年级，跨年级返回 409 `SCHEDULE_GRADE_MISMATCH`，课程类型未知按一对一处理。
 - 周视图按 `from/to` 拉取，可按老师、课程类型（`course`）、学员分组（`group`）筛选；`GET /schedules/teachers` 返回可选老师。
 - 新建支持 `repeat_weeks`（1–8），整批冲突则全部拒绝（409 `SCHEDULE_CONFLICT`）。
 - 点名状态：`pending/present/leave/absent`；`present` 触发扣课时；改回请假不自动退课时。
@@ -95,8 +95,8 @@ submission: 每次重交 version+1，历史保留
 
 ## 9. 通知
 
-- 家长站内通知：任务发布/批阅/打回、通知回执、学情记录（`kind=observation`，仅 `visible_to_guardian`）等；列表可标记已读。
-- 教师站内通知：`staff_notifications`，覆盖学员提交作业（历史预约申请仍可能写入）；工作台/消息页红点。
+- 家长站内通知：任务发布/批阅/打回、通知回执、学情记录（`kind=observation`，仅 `visible_to_guardian`）、课堂表现（`kind=classroom`）等；列表可标记已读。
+- 教师站内通知：`staff_notifications`，覆盖学员提交作业、预约申请；工作台/消息页红点。
 - 微信订阅消息：仅 `task_published`、`task_reviewed`、`task_returned` 三条；`HM_WX_SUBSCRIBE_TEMPLATES` 配置，云调用需 URL 白名单。
 - 通知发布：owner/assistant 可发全班/分组/指定学员；家长回执；催办；回执导出 xlsx；已发通知可删（级联回执）。
 
@@ -105,7 +105,7 @@ submission: 每次重交 version+1，历史保留
 - 班课：班级、成员、课次、出勤；新建/加成员支持分组、年级、课程、关键词筛选。
 - 看板：学员结构、交付、待办、课时预警；60 秒进程内缓存。
 - 导入：Excel 学员批量导入，支持家长手机号自动建号绑定；导入批次可回滚。
-- 系统：owner 查看审计/权限视图；`system` 专用 SQL 控制台，允许单条 SELECT/INSERT/UPDATE/DELETE，禁 DDL/多语句/`schema_migrations`/`mysql`，UPDATE/DELETE 必须 WHERE，写操作审计。
+- 系统：审计、权限视图与 SQL 控制台均需 `system` 身份，允许单条 SELECT/INSERT/UPDATE/DELETE，禁 DDL/多语句/`schema_migrations`/`mysql`，UPDATE/DELETE 必须 WHERE，写操作审计。
 
 ## 11. 接口清单（按模块）
 
@@ -114,6 +114,7 @@ submission: 每次重交 version+1，历史保留
 **认证/门户**
 `POST /auth/login`、`POST /auth/guardian/login`、`POST /auth/logout`、`POST /auth/password`、`GET /auth/me`、`POST /auth/bind-request`
 `GET /portal/home`、`GET /portal/subscriptions`、`GET /portal/students/{id}`、`POST /portal/binding-codes/preview`、`POST /portal/binding-codes/redeem`
+`GET /portal/notifications`、`POST /portal/notifications/{id}/read`、`POST /portal/notifications/read-all`、`GET /portal/students/{id}/observations`
 `GET /portal/tasks`、`GET /portal/tasks/{id}`、`POST /portal/tasks/{assignmentId}/submit`、`GET /portal/archive`
 `GET /portal/materials`、`POST /portal/materials/{id}/download`、`GET /portal/notices`、`POST /portal/notices/{id}/confirm`
 `GET /portal/recording-services`、`GET/POST /portal/recording-submissions`、`DELETE /portal/recording-submissions/{id}`
@@ -132,17 +133,17 @@ submission: 每次重交 version+1，历史保留
 `POST /assignments/{id}/review`、`DELETE /assignments/{id}/submissions`
 `GET /reviews`、`GET/POST /task-templates`、`PATCH/DELETE /task-templates/{id}`
 
-**排课 / 课时 / 历史预约**
+**排课 / 课时 / 预约**
 `GET /portal/schedules?student_id=&from=&to=`（家长只读）
 `GET/POST /schedules`、`GET /schedules/teachers`、`GET/PATCH/DELETE /schedules/{id}`
 `GET/POST /course-types`、`DELETE /course-types/{id}`（owner 增删）
 `GET /lesson-accounts`、`GET /lesson-accounts/{studentID}`、`POST /lesson-accounts/{studentID}/purchase`、`POST /lesson-accounts/{studentID}/adjust`
-历史预约（第一版至今停写、只读，家长端未启用）：`GET/POST /slots`、`POST /slots/batch`、`PATCH/DELETE /slots/{id}`、`GET /bookings`、`POST /bookings/{id}/approve|reject|complete|no-show`、`GET /calendar/bookings`、`GET /portal/slots`、`GET /portal/bookings`
+`GET/POST /slots`、`POST /slots/batch`、`PATCH/DELETE /slots/{id}`、`GET /bookings`、`POST /bookings/{id}/approve|reject|complete|no-show`、`GET /calendar/bookings`、`GET /portal/slots`、`GET /portal/bookings`、`POST /portal/bookings`、`POST /portal/bookings/{id}/cancel`、`DELETE /lesson-accounts/{studentID}`
 
 **资料/通知/班课/看板**
 `GET/POST /materials`、`GET/PATCH/DELETE /materials/{id}`、`POST /materials/{id}/publish`、`POST /materials/{id}/archive`、`GET/PUT /materials/{id}/audiences`
 `GET/POST /notices`、`GET/PATCH/DELETE /notices/{id}`、`POST /notices/{id}/send`、`POST /notices/{id}/remind`、`GET /notices/{id}/receipts`、`GET /notices/{id}/receipts.xlsx`
-`GET/POST /classes`、`GET/PATCH /classes/{id}`、`POST /classes/{id}/archive`、`POST /classes/{id}/members`、`DELETE /classes/{id}/members/{studentID}`、`POST /classes/{id}/sessions`、`DELETE /classes/{id}/sessions/{sessionID}`（出勤随课次创建写入 `class_sessions.attendance`，无单独修改接口）
+`GET/POST /classes`、`GET/PATCH/DELETE /classes/{id}`、`POST /classes/{id}/archive`、`POST /classes/{id}/members`、`DELETE /classes/{id}/members/{studentID}`、`POST /classes/{id}/sessions`、`DELETE /classes/{id}/sessions/{sessionID}`（出勤随课次创建写入 `class_sessions.attendance`，无单独修改接口）
 `GET /dashboard/summary`
 `GET /system/audit`、`GET /system/permissions`、`POST /system/query`
 `GET /staff/notifications`、`GET /staff/notifications/unread-count`、`POST /staff/notifications/{id}/read`、`POST /staff/notifications/read-all`
@@ -152,3 +153,14 @@ submission: 每次重交 version+1，历史保留
 - 业务错误返回 `{code, reason, message}`；reason 稳定，前端按 reason 映射。
 - 校验在 Go 侧完成（MySQL 5.7 不执行 CHECK）：枚举、长度、数量、时间先后、状态机、权限。
 - 越权统一 404；余额不足/已过期在预约/消课场景返回 422；排课时间冲突返回 409。
+
+## 13. 第二阶段 M1 接口与验收规则
+
+- `GET /portal/students/{id}` 增加当前孩子的 `pending_tasks`、`upcoming_bookings`，余额、最近消课与学员同范围。仅已发布任务的待交、打回计入待交，逾期仍可交，已关闭不能再提交。旧版 `/portal/home` 保留家庭汇总，回执与站内消息按家长统计。
+- `GET /portal/bookings?student_id=...` 只返回该家长为指定孩子提交的预约，省略参数兼容旧客户端。解绑或无权限返回 404。审核通过或驳回时仅向申请家长写一条站内消息，与状态更新同事务，不增加订阅模板。
+- `GET /portal/notifications` 默认只读未读消息，`scope=all` 含历史，支持 `page` 分页（每页 20 条）和 `category` 分类（task、observation、schedule、booking、notice）。只展示当前有效绑定内的消息和本人账号级消息。点击单条标记已读，重复操作幂等。关闭弹窗不改变任何消息或回执。
+
+- L5 保留两套记录。待审或已通过的预约与排课之间，同一学员或同一老师的时段重叠即拦截，首尾相接允许。历史重叠同一学员只扣一次，已完成预约不自动转排课。
+- L6 仅非隐藏负责人可填写原因冲正，每笔消课最多一次，追加返还流水与审计，原流水保留，改点名不自动退。
+- L7 调课、取消通知绑定家长。余额降至 2 及以下、有效期剩余 7 天内各提醒一次，恢复后可再次触发。只发站内消息，催交仍属备选 A。
+- 备选 A 涉及的通知回执导出当前由 owner 同步请求，超过 2000 行会截断。甲方选定后补齐小程序入口与完整性校验，大批量导出按异步任务与对象存储方案处理。

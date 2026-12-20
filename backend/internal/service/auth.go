@@ -14,6 +14,7 @@ import (
 )
 
 type Server struct {
+	Uploads      *biz.Uploads
 	uc           *biz.AuthUsecase
 	dashboard    *biz.DashboardUsecase
 	bind         *biz.BindUsecase

@@ -20,6 +20,7 @@ type Config struct {
 	DBDriver      string
 	DBDSN         string
 	JWTSecret     string
+	CloudEnv      string
 	StorageDriver string
 	StorageBucket string
 	StorageRegion string
@@ -99,6 +100,7 @@ func Load() Config {
 		HTTPAddr:      env("HM_HTTP_ADDR", "0.0.0.0:8000"),
 		DBDriver:      env("HM_DB_DRIVER", "mysql"),
 		DBDSN:         buildDSN(),
+		CloudEnv:      env("HM_WX_CLOUD_ENV_ID", env("CBR_ENV_ID", "prod-d8gq8vzftc39caa5b")),
 		JWTSecret:     env("HM_JWT_SECRET", ""),
 		StorageDriver: storageDriver,
 		StorageBucket: env("HM_STORAGE_BUCKET", env("COS_BUCKET", "hm-dev")),
