@@ -6,6 +6,7 @@ import type { Category } from "../composables/material-categories";
 import { gradeNames, gradeValues } from "../material-grades";
 
 const props = defineProps<{
+  draft: { id: string; title: string; description: string; grade: string; files: MaterialFile[] } | null;
   owner: boolean;
   categoryNames: string[];
   categoryIndex: number;
@@ -52,16 +53,17 @@ interface ChooseFileApi {
 }
 
 const saving = ref(false);
+const uploading = ref(false);
 const form = reactive<{ title: string; description: string; grade: string; files: MaterialFile[] }>({
-  title: "",
-  description: "",
-  grade: "",
-  files: [],
+  title: props.draft?.title ?? "",
+  description: props.draft?.description ?? "",
+  grade: props.draft?.grade ?? "",
+  files: [...(props.draft?.files ?? [])],
 });
 const gradeIndex = computed(() => gradeValues.indexOf(form.grade));
 
 function closeSheet() {
-  if (!saving.value) emit("close");
+  if (!saving.value && !uploading.value) emit("close");
 }
 
 function onGradeChange(event: { detail: { value: number } }) {
@@ -69,18 +71,23 @@ function onGradeChange(event: { detail: { value: number } }) {
 }
 
 function chooseFiles() {
+  if (uploading.value || saving.value || form.files.length >= 9) return;
   const wxApi = (globalThis as { wx?: ChooseFileApi }).wx;
   if (!wxApi?.chooseMessageFile) {
     uni.showToast({ title: "当前环境不支持选择文件", icon: "none" });
     return;
   }
+  uploading.value = true;
   wxApi.chooseMessageFile({
     count: 1,
     type: "file",
     extension: ["pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "jpg", "jpeg", "png", "zip"],
     success: async (res) => {
       const file = res.tempFiles?.[0];
-      if (!file) return;
+      if (!file) {
+        uploading.value = false;
+        return;
+      }
       uni.showLoading({ title: "上传中" });
       try {
         const fileID = await uploadMaterial(file.path, file.name);
@@ -88,19 +95,21 @@ function chooseFiles() {
       } catch (err) {
         uni.showToast({ title: err instanceof Error ? err.message : "上传失败", icon: "none" });
       } finally {
+        uploading.value = false;
         uni.hideLoading();
       }
     },
-    fail: () => undefined,
+    fail: () => { uploading.value = false; },
   });
 }
 
 function removeFile(index: number) {
+  if (saving.value) return;
   form.files.splice(index, 1);
 }
 
 async function submit() {
-  if (saving.value || unavailable.value) return;
+  if (saving.value || uploading.value || unavailable.value) return;
   if (!form.title.trim()) {
     uni.showToast({ title: "请填写标题", icon: "none" });
     return;
@@ -111,14 +120,15 @@ async function submit() {
   }
   saving.value = true;
   try {
-    await request("/api/v1/materials", "POST", {
+    const id = props.draft?.id;
+    await request(id ? "/api/v1/materials/" + id : "/api/v1/materials", id ? "PATCH" : "POST", {
       category_id: props.selectedCategory.id,
       title: form.title,
       description: form.description,
       grade: form.grade,
       files: form.files,
     });
-    uni.showToast({ title: "已保存为草稿", icon: "success" });
+    uni.showToast({ title: id ? "草稿已更新" : "已保存为草稿", icon: "success" });
     emit("saved");
   } catch (err) {
     uni.showToast({ title: err instanceof ApiError ? err.message : "保存失败", icon: "none" });
@@ -131,13 +141,13 @@ async function submit() {
 <template>
   <view class="mask" @tap="closeSheet">
     <view class="sheet" @tap.stop>
-      <text class="sheet-title">新建资料</text>
+      <text class="sheet-title">{{ draft ? "编辑草稿" : "新建资料" }}</text>
       <input v-model="form.title" class="field" placeholder="标题（必填，≤200 字）" maxlength="200" />
       <input
         v-model="form.description"
         class="field"
         placeholder="说明（可选）"
-        maxlength="200"
+        maxlength="1000"
       />
       <view v-if="loading" class="field picker-row">资料分类（必填）<text class="hint">加载中…</text></view>
       <view v-else-if="failed" class="field picker-row" @tap="emit('retry')">
@@ -169,7 +179,11 @@ async function submit() {
         </view>
         <view v-if="form.files.length < 9" class="btn" hover-class="press" @tap="chooseFiles">添加文件（最多 9 个）</view>
       </view>
-      <button class="btn primary" :disabled="saving || unavailable" @tap="submit"><text v-if="saving">保存中…</text><text v-else>保存为草稿</text></button>
+      <button class="btn primary" :disabled="saving || uploading || unavailable" @tap="submit">
+        <text v-if="saving">保存中…</text>
+        <text v-else-if="draft">保存修改</text>
+        <text v-else>保存为草稿</text>
+      </button>
       <view class="btn" hover-class="press" @tap="closeSheet">取消</view>
     </view>
   </view>

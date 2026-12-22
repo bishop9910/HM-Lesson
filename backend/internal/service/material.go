@@ -512,8 +512,8 @@ func (s *Server) mapMaterialError(ctx khttp.Context, err error) error {
 		return fail(ctx, http.StatusNotFound, "MATERIAL_CATEGORY_NOT_FOUND", "资料分类不存在")
 	case errors.Is(err, biz.ErrMaterialCategoryExists):
 		return fail(ctx, http.StatusConflict, "MATERIAL_CATEGORY_EXISTS", biz.ErrMaterialCategoryExists.Error())
-	case errors.Is(err, biz.ErrMaterialCategoryInUse):
-		return fail(ctx, http.StatusConflict, "MATERIAL_CATEGORY_IN_USE", biz.ErrMaterialCategoryInUse.Error())
+	case errors.Is(err, biz.ErrMaterialCategoryProtected):
+		return fail(ctx, http.StatusConflict, "MATERIAL_CATEGORY_PROTECTED", biz.ErrMaterialCategoryProtected.Error())
 	case errors.Is(err, biz.ErrMaterialState):
 		return fail(ctx, http.StatusConflict, "MATERIAL_STATE", "资料当前状态不允许该操作")
 	case errors.Is(err, biz.ErrMaterialNoFiles):

@@ -62,7 +62,7 @@
 
 | 表 | 关键字段 | 说明 |
 | --- | --- | --- |
-| `material_categories` | id, code, name, sort | owner 维护，保留旧编码，自定义编码为去掉连字符的 UUID。MySQL 5.7 忽略 000011 的 CHECK，升级到执行 CHECK 的数据库前需调整该约束 |
+| `material_categories` | id, code, name, sort | owner 维护，保留旧编码，自定义编码为去掉连字符的 UUID。系统保留 `uncategorized`，启动时独立补齐。删除分类只更新资料外键，继承的可见分组转入 material_audiences。MySQL 5.7 忽略 000011 的 CHECK，升级到执行 CHECK 的数据库前需调整该约束 |
 | `settings.material_categories_initialized` | key_name, value_json | settings 行，与首次补齐默认分类同事务写入，后续不再自动恢复已删除的分类 |
 | `materials` | id, category_id, title, description, grade, status(draft/published/archived), file_ids, published_at, created_by | |
 | `material_visibility` | category_id, group_code, visible | 分类×分组矩阵（兜底） |

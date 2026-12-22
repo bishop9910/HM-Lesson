@@ -38,7 +38,8 @@
       <text v-if="item.description" class="desc">{{ item.description }}</text>
       <view class="actions">
         <button v-if="session.isOwner" class="mini" @tap="openAudience(item)">可见范围</button>
-        <button v-if="item.status !== 'published'" class="mini" @tap="publish(item)">发布</button>
+        <button v-if="item.status === 'draft'" class="mini" @tap="openEdit(item)">{{ item.files.length ? "编辑草稿" : "补充附件" }}</button>
+        <button v-if="item.status !== 'published' && item.files.length" class="mini" @tap="publish(item)">发布</button>
         <button v-if="item.status === 'published'" class="mini" @tap="archive(item)">归档</button>
         <button class="mini danger" @tap="remove(item)">删除</button>
       </view>
@@ -46,6 +47,7 @@
 
     <MaterialDraft
       v-if="sheet"
+      :draft="editingDraft"
       :owner="session.isOwner"
       :category-names="categoryNames"
       :category-index="categoryIndex"
@@ -132,6 +134,7 @@ const categoryID = ref("");
 const loading = ref(false);
 const error = ref("");
 const sheet = ref(false);
+const editingDraft = ref<Material | null>(null);
 
 
 const publishedCount = computed(() => materials.value.filter((item) => item.status === "published").length);
@@ -234,7 +237,14 @@ function selectCategory(id: string) {
 }
 
 function openCreate() {
+  editingDraft.value = null;
   resetCategory();
+  sheet.value = true;
+}
+
+function openEdit(item: Material) {
+  editingDraft.value = item;
+  selectByID(item.category_id);
   sheet.value = true;
 }
 
@@ -244,6 +254,7 @@ function pickCategory(index: number) {
 
 function draftSaved() {
   sheet.value = false;
+  if (categoryID.value && selectedCategory.value) categoryID.value = selectedCategory.value.id;
   void load();
 }
 
@@ -433,6 +444,8 @@ onShow(refresh);
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
+  gap: calc($hm-space / 2);
   margin-top: 16rpx;
 }
 
@@ -480,11 +493,11 @@ onShow(refresh);
 }
 
 .mini {
-  flex: 1;
+  flex: 1 0 132rpx;
   height: 64rpx;
   line-height: 64rpx;
   padding: 0;
-  margin-right: 12rpx;
+  margin-right: 0;
   font-size: 24rpx;
   background: transparent;
   color: $hm-primary;

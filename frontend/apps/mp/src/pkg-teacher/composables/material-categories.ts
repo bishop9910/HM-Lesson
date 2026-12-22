@@ -3,6 +3,7 @@ import { request } from "../../utils/request";
 
 export interface Category {
   id: string;
+  code: string;
   name: string;
   sort: number;
   materials: number;

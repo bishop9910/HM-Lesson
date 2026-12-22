@@ -58,10 +58,12 @@ async function save() {
 }
 
 function remove(item: Category) {
-  if (busy.value || item.materials > 0) return;
+  if (busy.value || item.code === "uncategorized") return;
   uni.showModal({
     title: "删除资料分类",
-    content: "确认删除「" + item.name + "」及其默认可见范围？",
+    content: item.materials
+      ? `删除「${item.name}」后，${item.materials} 份资料将移到「未分类」，附件和原可见范围保留。确认删除？`
+      : `确认删除「${item.name}」？`,
     confirmText: "删除",
     success: async res => {
       if (!res.confirm || busy.value) return;
@@ -108,8 +110,11 @@ function remove(item: Category) {
             <view>{{ item.name }}</view>
             <text class="note">{{ item.materials }} 份资料</text>
           </view>
-          <text class="action" @tap="edit(item)">编辑</text>
-          <text v-if="!item.materials" class="danger" @tap="remove(item)">删除</text>
+          <text v-if="item.code === 'uncategorized'" class="note">系统分类</text>
+          <template v-else>
+            <text class="action" @tap="edit(item)">编辑</text>
+            <text class="danger" @tap="remove(item)">删除</text>
+          </template>
         </view>
       </view>
       <view v-if="error" class="danger">{{ error }}</view>

@@ -30,7 +30,40 @@ func (r *stubMaterialRepo) UpdateMaterial(_ context.Context, m *Material) (*Mate
 }
 
 func (r *stubMaterialRepo) GetMaterial(_ context.Context, id string) (*Material, error) {
-	return &Material{ID: id, Status: MaterialDraft, Files: r.files}, nil
+	status := r.status
+	if status == "" {
+		status = MaterialDraft
+	}
+	return &Material{ID: id, Status: status, Files: r.files}, nil
+}
+
+func TestEditMaterialDraft(t *testing.T) {
+	file := MaterialFile{FileID: "cloud://example/test.pdf", Name: "test.pdf"}
+	for _, tc := range []struct {
+		status, grade string
+		files         []MaterialFile
+		wantErr       error
+	}{
+		{MaterialDraft, "c1", nil, nil},
+		{MaterialDraft, "c2", []MaterialFile{file}, nil},
+		{MaterialDraft, "c3", []MaterialFile{file}, nil},
+		{MaterialPublished, "g1", nil, ErrMaterialNoFiles},
+	} {
+		r := &stubMaterialRepo{status: tc.status}
+		got, err := NewMaterialUsecase(r).UpdateMaterial(context.Background(), &Staff{Role: RoleAssistant}, "original", MaterialInput{CategoryID: "new", Title: "Edited", Grade: tc.grade, Files: tc.files})
+		if !errors.Is(err, tc.wantErr) {
+			t.Fatalf("%s: %v", tc.grade, err)
+		}
+		if err != nil {
+			if r.updated != nil {
+				t.Fatal("unexpected write")
+			}
+			continue
+		}
+		if got.ID != "original" || got.Status != tc.status || got.Title != "Edited" || got.CategoryID != "new" || got.Grade != tc.grade || len(got.Files) != len(tc.files) || r.created != nil {
+			t.Fatalf("unexpected edit: %+v", got)
+		}
+	}
 }
 
 func (r *stubMaterialRepo) SetMaterialStatus(_ context.Context, id, status string) (*Material, error) {

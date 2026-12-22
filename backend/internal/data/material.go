@@ -94,9 +94,15 @@ func (r *materialRepo) EnsureCategories(ctx context.Context, defaults []biz.Mate
 	created := 0
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		result := tx.Exec("INSERT IGNORE INTO settings (key_name, value_json) VALUES ('material_categories_initialized', 'true')")
-		if result.Error != nil || result.RowsAffected == 0 {
+		if result.Error != nil {
 			return result.Error
 		}
+		if result.RowsAffected == 0 {
+			defaults = nil
+		}
+		defaults = append(defaults, biz.MaterialCategory{
+			Code: biz.CategoryUncategorized, Name: biz.UncategorizedName, Sort: 10000,
+		})
 		var err error
 		created, err = (&materialRepo{db: tx}).seedCategories(ctx, defaults)
 		return err
@@ -254,13 +260,16 @@ func (r *materialRepo) SaveCategory(ctx context.Context, item biz.MaterialCatego
 			if err != nil {
 				return err
 			}
+			if before.Code == biz.CategoryUncategorized {
+				return biz.ErrMaterialCategoryProtected
+			}
 			err = tx.Exec("UPDATE material_categories SET name = ?, sort = ? WHERE id = ?", item.Name, item.Sort, item.ID).Error
 		}
 		if err != nil {
 			return err
 		}
 		if item.Visibility != nil {
-			saved, err = repo.SetCategoryVisibility(ctx, item.ID, item.Visibility)
+			saved, err = repo.writeCategoryVisibility(ctx, item.ID, item.Visibility)
 		} else {
 			saved, err = repo.categoryByID(ctx, item.ID)
 		}
@@ -286,16 +295,30 @@ func (r *materialRepo) DeleteCategory(ctx context.Context, id, actorID string) e
 		if err != nil {
 			return err
 		}
-		var count int
-		if err := tx.Raw("SELECT COUNT(*) FROM materials WHERE category_id = ?", id).Row().Scan(&count); err != nil {
+		var fallback string
+		if err := tx.Raw("SELECT id FROM material_categories WHERE code = ? FOR UPDATE", biz.CategoryUncategorized).Row().Scan(&fallback); err != nil {
 			return err
 		}
-		if count > 0 {
-			return biz.ErrMaterialCategoryInUse
+		if locked == fallback {
+			return biz.ErrMaterialCategoryProtected
+		}
+		// 锁定待移动的资料，和单份资料的范围更新串行执行。
+		var ids []string
+		if err := tx.Raw("SELECT id FROM materials WHERE category_id = ? FOR UPDATE", locked).Scan(&ids).Error; err != nil {
+			return err
 		}
 		before, err := (&materialRepo{db: tx}).categoryByID(ctx, id)
 		if err != nil {
 			return err
+		}
+		before.Materials = len(ids)
+		if len(ids) > 0 {
+			if err := preserveCategoryGroups(tx, locked, before.VisibleGroups()); err != nil {
+				return err
+			}
+			if err := tx.Exec("UPDATE materials SET category_id = ? WHERE category_id = ?", fallback, locked).Error; err != nil {
+				return err
+			}
 		}
 		if err := tx.Exec("DELETE FROM material_visibility WHERE category_id = ?", id).Error; err != nil {
 			return err
@@ -305,6 +328,34 @@ func (r *materialRepo) DeleteCategory(ctx context.Context, id, actorID string) e
 		}
 		return recordCategoryAudit(ctx, tx, actorID, "material_category.delete", id, before, nil)
 	})
+}
+
+// 调用方已锁定分类和所有关联资料。仅为原来使用分类默认范围的资料补充分组。
+func preserveCategoryGroups(tx *gorm.DB, categoryID string, groups []string) error {
+	if len(groups) == 0 {
+		return nil
+	}
+	var ids []string
+	if err := tx.Raw(`SELECT m.id FROM materials m WHERE m.category_id = ?
+		AND NOT EXISTS (SELECT 1 FROM material_audiences a WHERE a.material_id = m.id)`, categoryID).Scan(&ids).Error; err != nil {
+		return err
+	}
+	for len(ids) > 0 {
+		size := min(100, len(ids))
+		values := make([]string, 0, size*len(groups))
+		args := make([]any, 0, size*len(groups)*3)
+		for _, id := range ids[:size] {
+			for _, group := range groups {
+				values = append(values, "(?, ?, 'group', ?, NOW(3))")
+				args = append(args, biz.NewID(), id, group)
+			}
+		}
+		if err := tx.Exec("INSERT INTO material_audiences (id,material_id,audience_type,audience_value,created_at) VALUES "+strings.Join(values, ","), args...).Error; err != nil {
+			return err
+		}
+		ids = ids[size:]
+	}
+	return nil
 }
 
 func recordCategoryAudit(ctx context.Context, tx *gorm.DB, actorID, action, id string, before, after *biz.MaterialCategory) error {
@@ -322,8 +373,25 @@ func recordCategoryAudit(ctx context.Context, tx *gorm.DB, actorID, action, id s
 }
 
 func (r *materialRepo) SetCategoryVisibility(ctx context.Context, categoryID string, visibility map[string]bool) (*biz.MaterialCategory, error) {
-	if _, err := r.categoryByID(ctx, categoryID); err != nil {
+	var saved *biz.MaterialCategory
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockCategories(tx); err != nil {
+			return err
+		}
+		var err error
+		saved, err = (&materialRepo{db: tx}).writeCategoryVisibility(ctx, categoryID, visibility)
+		return err
+	})
+	return saved, err
+}
+
+func (r *materialRepo) writeCategoryVisibility(ctx context.Context, categoryID string, visibility map[string]bool) (*biz.MaterialCategory, error) {
+	item, err := r.categoryByID(ctx, categoryID)
+	if err != nil {
 		return nil, err
+	}
+	if item.Code == biz.CategoryUncategorized {
+		return nil, biz.ErrMaterialCategoryProtected
 	}
 	for _, group := range biz.MaterialGroups {
 		visible := 0
@@ -401,9 +469,9 @@ func (r *materialRepo) UpdateMaterial(ctx context.Context, material *biz.Materia
 	result := r.db.WithContext(ctx).Exec(
 		`UPDATE materials SET category_id = ?, title = ?, description = ?, grade = NULLIF(?, ''),
 		        file_ids = ?, updated_at = NOW(3)
-		 WHERE id = ?`,
+		 WHERE id = ? AND (status <> 'published' OR ? > 0)`,
 		material.CategoryID, material.Title, material.Description, material.Grade,
-		encodeMaterialFiles(material.Files), material.ID,
+		encodeMaterialFiles(material.Files), material.ID, len(material.Files),
 	)
 	if result.Error != nil {
 		if isFKViolation(result.Error) {
@@ -411,14 +479,19 @@ func (r *materialRepo) UpdateMaterial(ctx context.Context, material *biz.Materia
 		}
 		return nil, result.Error
 	}
-	return r.GetMaterial(ctx, material.ID)
+	current, err := r.GetMaterial(ctx, material.ID)
+	if err == nil && result.RowsAffected == 0 && current.Status == biz.MaterialPublished && len(material.Files) == 0 {
+		return nil, biz.ErrMaterialNoFiles
+	}
+	return current, err
 }
 
 func (r *materialRepo) SetMaterialStatus(ctx context.Context, id, status string) (*biz.Material, error) {
 	var result *gorm.DB
 	if status == biz.MaterialPublished {
 		result = r.db.WithContext(ctx).Exec(
-			`UPDATE materials SET status = ?, published_at = NOW(3), updated_at = NOW(3) WHERE id = ?`,
+			`UPDATE materials SET status = ?, published_at = NOW(3), updated_at = NOW(3)
+			 WHERE id = ? AND JSON_TYPE(file_ids)='ARRAY' AND JSON_LENGTH(file_ids)>0`,
 			status, id,
 		)
 	} else {
@@ -430,12 +503,11 @@ func (r *materialRepo) SetMaterialStatus(ctx context.Context, id, status string)
 	if result.Error != nil {
 		return nil, result.Error
 	}
-	if result.RowsAffected == 0 {
-		if _, err := r.GetMaterial(ctx, id); err != nil {
-			return nil, err
-		}
+	current, err := r.GetMaterial(ctx, id)
+	if err == nil && status == biz.MaterialPublished && result.RowsAffected == 0 && current.Status != biz.MaterialPublished {
+		return nil, biz.ErrMaterialNoFiles
 	}
-	return r.GetMaterial(ctx, id)
+	return current, err
 }
 
 func (r *materialRepo) DeleteMaterial(ctx context.Context, id string) error {
@@ -475,12 +547,13 @@ func (r *materialRepo) ListAudiences(ctx context.Context, materialID string) ([]
 
 func (r *materialRepo) SetAudiences(ctx context.Context, materialID string, audiences []biz.MaterialAudience) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var count int
-		if err := tx.Raw(`SELECT COUNT(*) FROM materials WHERE id = ?`, materialID).Scan(&count).Error; err != nil {
-			return err
-		}
-		if count == 0 {
+		var locked string
+		err := tx.Raw("SELECT id FROM materials WHERE id = ? FOR UPDATE", materialID).Row().Scan(&locked)
+		if err == sql.ErrNoRows {
 			return biz.ErrMaterialNotFound
+		}
+		if err != nil {
+			return err
 		}
 		if err := tx.Exec(`DELETE FROM material_audiences WHERE material_id = ?`, materialID).Error; err != nil {
 			return err

@@ -19,8 +19,8 @@ func (r *categoryStub) SaveCategory(_ context.Context, c MaterialCategory, _ boo
 }
 
 func (r *categoryStub) DeleteCategory(_ context.Context, id, actor string) error {
-	if id == "used" {
-		return ErrMaterialCategoryInUse
+	if id == "system" {
+		return ErrMaterialCategoryProtected
 	}
 	r.actor, r.deleted = actor, id
 	return nil
@@ -87,7 +87,7 @@ func TestDeleteMaterialCategory(t *testing.T) {
 		want  error
 	}{
 		{nil, "empty", ErrForbidden}, {&Staff{Role: RoleAssistant}, "empty", ErrForbidden},
-		{owner, " ", ErrInvalidMaterial}, {owner, "used", ErrMaterialCategoryInUse}, {owner, "empty", nil},
+		{owner, " ", ErrInvalidMaterial}, {owner, "used", nil}, {owner, "system", ErrMaterialCategoryProtected}, {owner, "empty", nil},
 	} {
 		repo := &categoryStub{}
 		err := NewMaterialUsecase(repo).DeleteCategory(context.Background(), tc.actor, tc.id)

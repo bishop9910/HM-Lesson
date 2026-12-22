@@ -27,21 +27,23 @@ var MaterialGroups = []string{GroupClassActive, GroupOneOnOne, GroupIntent, Grou
 
 // 分类 code 的取值（与迁移里的 CHECK 一致）。
 const (
-	CategoryClassHandout = "class_handout"
-	CategoryOneOnOne     = "one_on_one"
-	CategoryExam         = "exam"
-	CategoryTrial        = "trial"
-	CategoryEnrollment   = "enrollment"
-	CategoryRecording    = "recording"
+	CategoryClassHandout  = "class_handout"
+	CategoryOneOnOne      = "one_on_one"
+	CategoryExam          = "exam"
+	CategoryTrial         = "trial"
+	CategoryEnrollment    = "enrollment"
+	CategoryRecording     = "recording"
+	CategoryUncategorized = "uncategorized"
+	UncategorizedName     = "未分类"
 )
 
 var (
 	// ErrMaterialNotFound 资料不存在。
 	ErrMaterialNotFound = errors.New("资料不存在")
 	// ErrMaterialCategoryNotFound 分类不存在。
-	ErrMaterialCategoryNotFound = errors.New("资料分类不存在")
-	ErrMaterialCategoryExists   = errors.New("资料分类名称已存在")
-	ErrMaterialCategoryInUse    = errors.New("该分类下还有资料，无法删除")
+	ErrMaterialCategoryNotFound  = errors.New("资料分类不存在")
+	ErrMaterialCategoryExists    = errors.New("资料分类名称已存在")
+	ErrMaterialCategoryProtected = errors.New("未分类是系统保留分类，无法修改或删除")
 	// ErrInvalidMaterial 参数不合法。
 	ErrInvalidMaterial = errors.New("资料参数不合法")
 	// ErrMaterialNoFiles 发布前没有附件。
@@ -220,6 +222,9 @@ func (uc *MaterialUsecase) SaveCategory(ctx context.Context, actor *Staff, item 
 		return nil, ErrForbidden
 	}
 	item.Name = strings.TrimSpace(item.Name)
+	if item.Name == UncategorizedName {
+		return nil, ErrMaterialCategoryProtected
+	}
 	if item.Name == "" || len([]rune(item.Name)) > 64 {
 		return nil, ErrInvalidMaterial
 	}
@@ -386,7 +391,7 @@ func (in *MaterialInput) normalize() error {
 		return ErrInvalidMaterial
 	}
 	switch in.Grade {
-	case "", "g1", "g2", "g3", "other":
+	case "", "c1", "c2", "c3", "g1", "g2", "g3", "other":
 	default:
 		return ErrInvalidMaterial
 	}
@@ -432,6 +437,9 @@ func (uc *MaterialUsecase) UpdateMaterial(ctx context.Context, actor *Staff, id 
 	current, err := uc.repo.GetMaterial(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	if current.Status == MaterialPublished && len(in.Files) == 0 {
+		return nil, ErrMaterialNoFiles
 	}
 	current.CategoryID = in.CategoryID
 	current.Title = in.Title
