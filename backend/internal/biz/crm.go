@@ -573,7 +573,7 @@ func (uc *CRMUsecase) AddFollowUp(ctx context.Context, actor *Staff, studentID, 
 }
 
 func CanAccessFollowUps(actor *Staff) bool {
-	return actor != nil && actor.Role == RoleOwner && !actor.Hidden
+	return actor != nil && actor.Role == RoleOwner
 }
 
 func (uc *CRMUsecase) ListFollowUps(ctx context.Context, actor *Staff, studentID string, limit int) ([]FollowUp, error) {

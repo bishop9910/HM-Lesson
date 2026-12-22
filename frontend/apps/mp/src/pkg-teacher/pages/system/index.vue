@@ -145,10 +145,6 @@ function useSample(): void {
   sqlText.value = "SELECT id, phone, role, status, hidden FROM staff WHERE deleted_at IS NULL";
 }
 
-function copyRow(line: string[]): void {
-  uni.setClipboardData({ data: line.map((cell) => (cell === null ? "NULL" : String(cell))).join("\t") });
-}
-
 onShow(() => {
   if (!session.isTeacher) {
     uni.reLaunch({ url: "/pkg-teacher/pages/login/index" });
@@ -246,12 +242,12 @@ onShow(() => {
             <view class="thead">
               <view v-for="col in result.columns" :key="col" class="cell head">{{ col }}</view>
             </view>
-            <view v-for="(line, i) in result.rows" :key="i" class="trow" @click="copyRow(line)">
+            <view v-for="(line, i) in result.rows" :key="i" class="trow">
               <view v-for="(value, j) in line" :key="j" class="cell">{{ value }}</view>
             </view>
           </view>
         </scroll-view>
-        <text class="hint-line">左右拖动查看全部列，点按任意一行复制整行</text>
+        <text class="hint-line">左右拖动查看全部列</text>
       </view>
     </template>
   </view>

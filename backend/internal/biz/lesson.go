@@ -89,7 +89,7 @@ func NewLessonUsecase(repo LessonRepo) *LessonUsecase {
 
 // Reverse 仅返还原消课，不允许调用方自报金额。
 func (uc *LessonUsecase) Reverse(ctx context.Context, actor *Staff, student, original, reason string) (*LessonAccount, error) {
-	if actor == nil || actor.Role != RoleOwner || actor.Hidden {
+	if actor == nil || actor.Role != RoleOwner {
 		return nil, ErrForbidden
 	}
 	reason = strings.TrimSpace(reason)

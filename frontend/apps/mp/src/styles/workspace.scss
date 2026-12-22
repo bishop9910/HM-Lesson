@@ -22,6 +22,16 @@
 .hm-section { padding: 20px $hm-inset 8px; color: $hm-subtle; font-size: 14px; font-weight: 600; }
 .hm-state { padding: 20px $hm-inset; text-align: center; color: $hm-subtle; background: $hm-surface; }
 .hm-retry { color: $hm-primary; }
+.hm-action-error {
+  display: block;
+  margin: 8px 0;
+  font-size: $hm-caption;
+  line-height: 1.5;
+  color: $hm-danger;
+  text-align: left;
+  white-space: normal;
+}
+.hm-action-error.reminder-error { padding: 0 $hm-inset; }
 .hm-actions { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
 .hm-primary, .hm-secondary {
   flex: 1;

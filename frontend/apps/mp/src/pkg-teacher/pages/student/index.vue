@@ -4,6 +4,8 @@ import { dayKey, type Lesson } from "@/utils/agenda";
 import { onLoad, onShow } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
 import { useSessionStore } from "@/stores/session";
+import StudentFollowUps from "../../components/StudentFollowUps.vue";
+import type { FollowUp } from "../../composables/student-follow";
 
 interface Student {
   id: string;
@@ -16,14 +18,6 @@ interface Student {
   course_tags: string[];
   next_follow_up_at?: string;
   note: string;
-}
-interface FollowUp {
-  id: string;
-  method: string;
-  content: string;
-  concern: string;
-  next_action: string;
-  created_at: string;
 }
 
 interface Observation {
@@ -95,15 +89,10 @@ const statusOptions = [
   { value: "graduated", label: "结课归档" },
   { value: "lost", label: "流失" },
 ];
-const methods = [
-  { value: "wechat", label: "微信" },
-  { value: "phone", label: "电话" },
-  { value: "offline", label: "面谈" },
-  { value: "other", label: "其他" },
-];
 
 const session = useSessionStore();
-const canFollow = computed(() => session.isOwner && !session.isSystem);
+// system 是隐藏的 owner，拥有负责人的业务权限。assistant 仍不可访问跟进。
+const canFollow = computed(() => session.isOwner);
 const attendance = ref<Lesson[]>([]);
 const balance = ref<number>();
 const overviewBusy = ref(false);
@@ -136,10 +125,9 @@ const follows = ref<FollowUp[]>([]);
 const loading = ref(false);
 const errorText = ref("");
 const saving = ref(false);
-const followOpen = ref(false);
-const follow = ref({ method: "wechat", content: "", concern: "", next_action: "" });
 const code = ref("");
-const codeExpires = ref("");const editOpen = ref(false);
+const codeExpires = ref("");
+const editOpen = ref(false);
 const deleting = ref(false);
 const learnTab = ref<"observations" | "homework" | "recording">("observations");
 const observations = ref<Observation[]>([]);
@@ -212,7 +200,7 @@ async function load(): Promise<void> {
       "GET",
     );
     student.value = res.student;
-    follows.value = res.follow_ups;
+    follows.value = res.follow_ups ?? [];
     void loadGuardians();
     void loadOverview();
     void loadLearning(learnTab.value);
@@ -385,38 +373,6 @@ async function saveProfile(): Promise<void> {
   }
 }
 
-function openFollow(): void {
-  followOpen.value = true;
-  follow.value = { method: "wechat", content: "", concern: "", next_action: "" };
-}
-
-function onMethodChange(e: { detail: { value: number } }): void {
-  follow.value.method = methods[e.detail.value]?.value ?? "wechat";
-}
-
-async function submitFollow(): Promise<void> {
-  if (!student.value || !follow.value.content.trim()) {
-    uni.showToast({ title: "请填写沟通内容", icon: "none" });
-    return;
-  }
-  saving.value = true;
-  try {
-    await request(`/api/v1/students/${student.value.id}/follow-ups`, "POST", {
-      method: follow.value.method,
-      content: follow.value.content.trim(),
-      concern: follow.value.concern.trim(),
-      next_action: follow.value.next_action.trim(),
-    });
-    followOpen.value = false;
-    await load();
-    uni.showToast({ title: "已记录", icon: "success" });
-  } catch (err) {
-    uni.showToast({ title: err instanceof ApiError ? err.message : "记录失败", icon: "none" });
-  } finally {
-    saving.value = false;
-  }
-}
-
 async function loadGuardians(): Promise<void> {
   if (!studentId.value) return;
   guardiansLoading.value = true;
@@ -489,11 +445,6 @@ async function createCode(): Promise<void> {
   } catch (err) {
     uni.showToast({ title: err instanceof ApiError ? err.message : "生成失败", icon: "none" });
   }
-}
-
-function copyCode(): void {
-  if (!code.value) return;
-  uni.setClipboardData({ data: code.value });
 }
 
 function goBack(): void {
@@ -618,21 +569,14 @@ async function deleteStudent(): Promise<void> {
         </view>
       </view>
 
-      <view v-if="canFollow" class="section">
-        <view class="section-head">
-          <text class="section-title">跟进记录</text>
-          <text v-if="session.isOwner" class="link" @click="openFollow">+ 新增</text>
-        </view>
-        <view v-if="!follows.length" class="hint">还没有跟进记录。</view>
-        <view v-for="item in follows" :key="item.id" class="follow">
-          <view class="follow-top">
-            <text class="method">{{ methods.find((m) => m.value === item.method)?.label || item.method }}</text>
-            <text class="time">{{ item.created_at.slice(0, 10) }}</text>
-          </view>
-          <text class="content">{{ item.content }}</text>
-          <text v-if="item.next_action" class="next">下一步：{{ item.next_action }}</text>
-        </view>
-      </view>
+      <StudentFollowUps
+        v-if="canFollow"
+        :key="student.id"
+        :student-id="student.id"
+        :student-name="student.name"
+        :records="follows"
+        @saved="load"
+      />
 
       <view class="section">
         <view class="section-head">
@@ -728,9 +672,9 @@ async function deleteStudent(): Promise<void> {
           <text class="section-title">家长绑定码</text>
           <text class="link" @click="createCode">生成</text>
         </view>
-        <view v-if="code" class="code-box" @click="copyCode">
+        <view v-if="code" class="code-box">
           <text class="code">{{ code }}</text>
-          <text class="code-hint">有效期至 {{ codeExpires }}，点击复制。新家长用手机号 + 此码登录；已登录家长可在门户「添加学员」输入此码加绑。</text>
+          <text class="code-hint">有效期至 {{ codeExpires }}。新家长用手机号和此码登录。已登录家长可在门户「添加学员」输入此码加绑。</text>
         </view>
         <view v-else class="hint">生成 6 位一次性绑定码，交给家长完成绑定或加绑第二个孩子。</view>
       </view>
@@ -744,22 +688,6 @@ async function deleteStudent(): Promise<void> {
       <button class="ghost" @click="goBack">返回</button>
     </template>
 
-    <view v-if="followOpen" class="mask" @click.self="followOpen = false">
-      <view class="sheet" @click.stop>
-        <text class="sheet-title">新增跟进</text>
-        <picker :range="methods" range-key="label" @change="onMethodChange">
-          <view class="field-row">
-            <text class="field-label">方式</text>
-            <text class="picker">{{ methods.find((m) => m.value === follow.method)?.label }}</text>
-          </view>
-        </picker>
-        <textarea v-model="follow.content" class="textarea" placeholder="沟通内容 / 学情反馈" />
-        <input v-model="follow.concern" class="field" placeholder="顾虑（可选）" />
-        <input v-model="follow.next_action" class="field" placeholder="下一步（可选）" />
-        <button class="primary" :loading="saving" @click="submitFollow">保存</button>
-        <button class="ghost" @click="followOpen = false">取消</button>
-      </view>
-    </view>
 
     <view v-if="editOpen" class="mask" @click.self="editOpen = false">
       <view class="sheet" @click.stop>
@@ -954,11 +882,6 @@ async function deleteStudent(): Promise<void> {
   color: #b91c1c;
 }
 
-.follow {
-  margin-top: 16rpx;
-  padding-top: 16rpx;
-  border-top: 1rpx dashed $hm-border;
-}
 
 .follow-top {
   display: flex;
@@ -982,12 +905,6 @@ async function deleteStudent(): Promise<void> {
   line-height: 1.5;
 }
 
-.next {
-  display: block;
-  margin-top: 6rpx;
-  font-size: 24rpx;
-  color: $hm-muted;
-}
 
 .code-box {
   margin-top: 16rpx;
@@ -1145,7 +1062,14 @@ async function deleteStudent(): Promise<void> {
   color: #b91c1c;
 }
 
-.hero-tags { display: flex; gap: 10rpx; margin-top: 10rpx; }.hero-tag { padding: 4rpx 14rpx; border-radius: 999rpx; font-size: 21rpx; background: $hm-surface; color: #ccfbf1; }
+.hero-tags { display: flex; flex-wrap: wrap; gap: 10rpx; margin-top: 10rpx; }
+.hero-tag {
+  padding: 4rpx 14rpx;
+  border-radius: $hm-radius;
+  font-size: $hm-caption;
+  background: $hm-bg;
+  color: $hm-primary-strong;
+}
 .tabs { display: flex; gap: 8rpx; margin: 8rpx 0 18rpx; border-bottom: 1rpx solid $hm-rule; }
 .tab { padding: 12rpx 24rpx; font-size: 25rpx; color: $hm-muted; border-bottom: 3rpx solid transparent; }
 .tab.on { color: $hm-primary-strong; border-bottom-color: $hm-primary; font-weight: 600; }

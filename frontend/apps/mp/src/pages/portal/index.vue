@@ -2,6 +2,7 @@
 import { computed, ref } from "vue";
 import { onShow } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
+import { wechatActionError } from "@/utils/wechat-privacy";
 import {
   gradeLabel,
   readSelectedStudentId,
@@ -74,6 +75,7 @@ const errorText = ref("");
 const unreadNotices = ref(0);
 const subscriptions = ref<SubscriptionItem[]>([]);
 const subscribing = ref(false);
+const reminderError = ref("");
 const selectedStudentId = ref(readSelectedStudentId());
 const selectedStudent = computed(
   () => home.value?.students.find((item) => item.id === selectedStudentId.value) ?? null,
@@ -185,6 +187,7 @@ function normalizeState(value: unknown): string {
 
 function enableReminders(): void {
   if (subscribing.value) return;
+  reminderError.value = "";
   const configured = subscriptions.value.filter((item) => item.configured && item.template_id);
   if (configured.length === 0) {
     uni.showToast({ title: "老师还没有配置提醒模板", icon: "none" });
@@ -196,17 +199,19 @@ function enableReminders(): void {
     return;
   }
   subscribing.value = true;
-  wxApi.requestSubscribeMessage({
-    tmplIds: configured.map((item) => item.template_id),
-    success: (res) => {
-      void submitGrants(configured, res);
-    },
-    fail: (err) => {
-      subscribing.value = false;
-      const cancelled = (err?.errMsg || "").includes("cancel");
-      uni.showToast({ title: cancelled ? "已取消" : "开启失败，请稍后再试", icon: "none" });
-    },
-  });
+  const fail = (error: unknown) => {
+    subscribing.value = false;
+    reminderError.value = wechatActionError(error, "reminder");
+  };
+  try {
+    wxApi.requestSubscribeMessage({
+      tmplIds: configured.map((item) => item.template_id),
+      success: (res) => { void submitGrants(configured, res); },
+      fail,
+    });
+  } catch (error) {
+    fail(error);
+  }
 }
 
 async function submitGrants(configured: SubscriptionItem[], res: WxSubscribeResult): Promise<void> {
@@ -345,6 +350,7 @@ function goNotices(): void {
         <view class="hm-section">账号与提醒</view>
         <HmRow title="通知回执" :value="home.pending_receipts" @open="goReceipts" />
         <HmRow v-if="reminderAvailable" title="微信作业提醒" :note="subscribing ? '正在开启…' : '剩余 ' + reminderRemaining + ' 次'" @open="enableReminders" />
+        <view v-if="reminderAvailable && reminderError" class="hm-action-error reminder-error">{{ reminderError }}</view>
         <HmRow title="修改密码" @open="goPassword" />
         <button class="hm-exit" @tap="logout">退出登录</button>
       </template>

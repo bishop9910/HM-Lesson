@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { onLoad } from "@dcloudio/uni-app";
 import { ApiError } from "@/utils/request";
 import { uploadImage } from "@/utils/cloud";
+import { useImagePicker } from "@/utils/wechat-privacy";
 import {
   colorHex,
   lessonMinutes,
@@ -119,6 +120,8 @@ function addExtra(): void {
   showExtra.value = false;
 }
 
+const { imageError, pickImages } = useImagePicker();
+
 function choosePhotos(): void {
   if (!lesson.value || uploading.value) return;
   const left = 6 - lesson.value.photos.length;
@@ -126,10 +129,8 @@ function choosePhotos(): void {
     uni.showToast({ title: "最多 6 张", icon: "none" });
     return;
   }
-  uni.chooseImage({
+  pickImages({
     count: left,
-    sizeType: ["compressed"],
-    sourceType: ["camera", "album"],
     success: async (res) => {
       if (!lesson.value) return;
       uploading.value = true;
@@ -341,6 +342,7 @@ onLoad(async (options) => {
             <text class="photo-hint">拍照/相册</text>
           </view>
         </view>
+        <view v-if="imageError" class="hm-action-error">{{ imageError }}</view>
       </view>
 
       <view class="teacher-note">

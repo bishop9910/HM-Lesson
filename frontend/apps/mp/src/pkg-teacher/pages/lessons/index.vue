@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { useSessionStore } from "@/stores/session";
+import LessonHoursForm from "../../components/LessonHoursForm.vue";
+import { formatHours, gradeName, type HoursAction } from "../../lesson-hours";
 import { computed, ref } from "vue";
 import { onShow } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
@@ -75,8 +77,10 @@ const threshold = ref(2);
 const session = useSessionStore();
 const selected = ref<LessonAccount | null>(null);
 const ledger = ref<LedgerEntry[]>([]);
-const hours = ref("");
-const reason = ref("");
+const action = ref<HoursAction | null>(null);
+const ledgerLoading = ref(false);
+const ledgerError = ref("");
+let detailRequest = 0;
 const saving = ref(false);
 
 const typeLabel: Record<string, string> = {
@@ -101,24 +105,32 @@ async function load(): Promise<void> {
 }
 
 async function open(account: LessonAccount): Promise<void> {
+  const current = ++detailRequest;
   selected.value = account;
-  hours.value = "";
-  reason.value = "";
+  action.value = null;
   ledger.value = [];
+  ledgerLoading.value = true;
+  ledgerError.value = "";
   try {
     const res = await request<{ account: LessonAccount; ledger: LedgerEntry[] }>(
       `/api/v1/lesson-accounts/${account.student_id}`,
       "GET",
     );
-    ledger.value = res.ledger;
+    if (current !== detailRequest) return;
+    ledger.value = res.ledger ?? [];
     selected.value = res.account;
   } catch (e) {
-    uni.showToast({ title: e instanceof ApiError ? e.message : "加载流水失败", icon: "none" });
+    if (current === detailRequest) ledgerError.value = e instanceof ApiError ? e.message : "加载流水失败";
+  } finally {
+    if (current === detailRequest) ledgerLoading.value = false;
   }
 }
 
 function close(): void {
+  if (saving.value) return;
+  detailRequest++;
   selected.value = null;
+  action.value = null;
   ledger.value = [];
 }
 
@@ -126,7 +138,7 @@ const reversed = computed(() => ledger.value.filter(e => e.ref_type === "reversa
 
 async function reverse(entry: LedgerEntry) {
   const account = selected.value;
-  if (!account || saving.value || !session.isOwner || session.isSystem) return;
+  if (!account || saving.value || !session.isOwner) return;
   saving.value = true;
   try {
     const result = await uni.showModal({
@@ -151,65 +163,38 @@ async function reverse(entry: LedgerEntry) {
   }
 }
 
-async function purchase(): Promise<void> {
-  if (!selected.value) return;
-  const value = Number(hours.value);
-  if (!Number.isFinite(value) || value <= 0) {
-    uni.showToast({ title: "请填写充值课时", icon: "none" });
-    return;
-  }
+async function saveHours(body: { hours: number; reason: string } | { delta_hours: number; reason: string }) {
+  const account = selected.value;
+  if (!account || !session.isOwner || saving.value || !action.value) return;
+  const endpoint = "hours" in body ? "purchase" : "adjust";
+  if (endpoint !== action.value) return;
+  const label = endpoint === "purchase" ? "充值" : "调整";
   saving.value = true;
   try {
-    await request(`/api/v1/lesson-accounts/${selected.value.student_id}/purchase`, "POST", {
-      hours: value,
-      reason: reason.value.trim(),
-    });
-    uni.showToast({ title: "已充值", icon: "success" });
+    await request(`/api/v1/lesson-accounts/${account.student_id}/${endpoint}`, "POST", body);
+    uni.showToast({ title: "已" + label, icon: "success" });
+    await open(account);
     await load();
-    if (selected.value) {
-      const target = items.value.find((item) => item.student_id === selected.value?.student_id);
-      if (target) await open(target);
-    }
   } catch (e) {
-    uni.showToast({ title: e instanceof ApiError ? e.message : "充值失败", icon: "none" });
+    uni.showToast({ title: e instanceof ApiError ? e.message : label + "失败", icon: "none" });
   } finally {
     saving.value = false;
   }
 }
 
-async function adjust(): Promise<void> {
-  if (!selected.value) return;
-  const value = Number(hours.value);
-  if (!Number.isFinite(value) || value === 0) {
-    uni.showToast({ title: "调整课时不能为 0", icon: "none" });
-    return;
-  }
-  if (!reason.value.trim()) {
-    uni.showToast({ title: "调整必须填写原因", icon: "none" });
-    return;
-  }
-  saving.value = true;
-  try {
-    await request(`/api/v1/lesson-accounts/${selected.value.student_id}/adjust`, "POST", {
-      delta_hours: value,
-      reason: reason.value.trim(),
-    });
-    uni.showToast({ title: "已调整", icon: "success" });
-    await load();
-    if (selected.value) {
-      const target = items.value.find((item) => item.student_id === selected.value?.student_id);
-      if (target) await open(target);
-    }
-  } catch (e) {
-    uni.showToast({ title: e instanceof ApiError ? e.message : "调整失败", icon: "none" });
-  } finally {
-    saving.value = false;
-  }
-}
-
-async function deleteAccount(): Promise<void> {
-  if (!selected.value) return;
+function moreActions() {
   const target = selected.value;
+  if (!target || saving.value || !session.isOwner) return;
+  uni.showActionSheet({
+    itemList: ["删除课时账户"],
+    success: ({ tapIndex }) => {
+      if (tapIndex === 0 && selected.value === target) void deleteAccount(target);
+    },
+  });
+}
+
+async function deleteAccount(target: LessonAccount): Promise<void> {
+  if (saving.value || !session.isOwner) return;
   const confirmed = await new Promise<boolean>((resolve) => {
     uni.showModal({
       title: "删除课时账户",
@@ -220,12 +205,13 @@ async function deleteAccount(): Promise<void> {
       fail: () => resolve(false),
     });
   });
-  if (!confirmed) return;
+  if (!confirmed || saving.value || selected.value !== target) return;
   saving.value = true;
   try {
     await request(`/api/v1/lesson-accounts/${target.student_id}`, "DELETE");
     uni.showToast({ title: "已删除", icon: "none" });
-    close();
+    selected.value = null;
+    ledger.value = [];
     await load();
   } catch (e) {
     uni.showToast({ title: e instanceof ApiError ? e.message : "删除失败", icon: "none" });
@@ -323,60 +309,92 @@ onShow(() => {
 
 <template>
   <view class="page">
-    <view class="head">
-      <text class="title">课时台账</text>
-      <text class="sub">余额 ≤ {{ threshold }} 标红</text>
-    </view>
-
     <view class="tabs">
-      <text class="tab" :class="{ on: tab === 'hours' }" @tap="switchTab('hours')">按课时</text>
-      <text class="tab" :class="{ on: tab === 'recording' }" @tap="switchTab('recording')">录播服务</text>
+      <view class="tab" :class="{ on: tab === 'hours' }" @tap="switchTab('hours')">课时账户</view>
+      <view class="tab" :class="{ on: tab === 'recording' }" @tap="switchTab('recording')">录播服务</view>
     </view>
 
     <template v-if="tab === 'hours'">
-    <view v-if="loading" class="hint">加载中…</view>
-    <view v-else-if="error" class="hint error" @tap="load">{{ error }}，点此重试</view>
-    <view v-else-if="items.length === 0" class="hint">还没有学员，先在学员档案里建档。</view>
-
-    <view v-for="item in items" :key="item.student_id" class="card" @tap="open(item)">
-      <view class="row">
-        <text class="name">{{ item.student_name }}</text>
-        <text class="balance" :class="{ low: item.low_balance }">{{ item.balance_hours.toFixed(2) }} 课时</text>
-      </view>
-      <text class="meta">{{ item.grade || "未填年级" }} · 已购 {{ item.purchased_hours.toFixed(2) }} · 已用 {{ item.used_hours.toFixed(2) }}</text>
-      <text v-if="item.valid_until" class="meta">有效期至 {{ item.valid_until }}</text>
-    </view>
-
-    <view v-if="selected" class="sheet">
-      <view class="sheet-head">
-        <text class="sheet-title">{{ selected.student_name }} · {{ selected.balance_hours.toFixed(2) }} 课时</text>
-        <text class="link" @tap="close">关闭</text>
-      </view>
-      <template v-if="session.isOwner">
-        <input v-model="hours" class="input" type="digit" placeholder="课时数（调整可填负数，如 -1）" />
-        <input v-model="reason" class="input" placeholder="原因（充值与调整都建议填写）" />
-        <view class="sheet-actions">
-          <button class="btn" :loading="saving" @tap="purchase">充值</button>
-          <button class="btn ghost" :loading="saving" @tap="adjust">调整</button>
+      <view v-if="loading" class="hint">加载中…</view>
+      <view v-else-if="error" class="hint error" @tap="load">{{ error }}，点此重试</view>
+      <view v-else-if="!items.length" class="hint">暂无课时账户，请先在学员档案建档</view>
+      <template v-else>
+        <view class="account-meta">
+          <text>共 {{ items.length }} 位学员</text>
+          <text>剩余 ≤ {{ threshold }} 课时标红</text>
         </view>
-        <button class="btn danger" :loading="saving" @tap="deleteAccount">删除课时账户</button>
+        <view class="accounts">
+          <view v-for="item in items" :key="item.student_id" class="account" hover-class="pressed" @tap="open(item)">
+            <view class="identity">
+              <view class="student">
+                <text class="name">{{ item.student_name }}</text>
+                <text class="grade">{{ gradeName(item.grade) }}</text>
+              </view>
+              <text class="meta">已购 {{ formatHours(item.purchased_hours) }} · 已用 {{ formatHours(item.used_hours) }}</text>
+              <text v-if="item.valid_until" class="meta">有效期至 {{ item.valid_until }}</text>
+            </view>
+            <view class="remaining">
+              <text class="number" :class="{ low: item.low_balance }">{{ formatHours(item.balance_hours) }}</text>
+              <text class="meta">剩余课时</text>
+            </view>
+            <wd-icon name="arrow-right" size="16px" />
+          </view>
+        </view>
       </template>
 
-      <text class="card-title">最近流水</text>
-      <view v-if="ledger.length === 0" class="hint small">还没有流水</view>
-      <view v-for="entry in ledger" :key="entry.id" class="ledger-row">
-        <text class="ledger-type">{{ entry.ref_type === 'reversal' ? '冲正返还' : typeLabel[entry.type] ?? entry.type }}</text>
-        <text class="ledger-delta" :class="{ minus: entry.delta_hours < 0 }">
-          {{ entry.delta_hours > 0 ? "+" : "" }}{{ entry.delta_hours.toFixed(2) }}
-        </text>
-        <text class="ledger-meta">{{ fmt(entry.occurred_at) }} · 余 {{ entry.balance_after.toFixed(2) }}</text>
-        <template v-if="entry.type === 'consume' && session.isOwner && !session.isSystem">
-          <text v-if="reversed.includes(entry.id)" class="hm-meta">已冲正</text>
-          <text v-else class="hm-link" @tap="reverse(entry)">冲正</text>
-        </template>
-        <text v-if="entry.reason" class="ledger-reason">{{ entry.reason }}</text>
+      <view v-if="selected" class="mask" @tap="close">
+        <view class="sheet account-sheet" @tap.stop>
+          <view class="sheet-head">
+            <view class="student">
+              <text class="sheet-title">{{ selected.student_name }}</text>
+              <text class="grade">{{ gradeName(selected.grade) }}</text>
+            </view>
+            <button v-if="session.isOwner && !action" class="tool" aria-label="更多操作" :disabled="saving || ledgerLoading" @tap="moreActions">
+              <wd-icon name="ellipsis" size="22px" />
+            </button>
+            <button class="tool" aria-label="关闭" :disabled="saving" @tap="close"><wd-icon name="close" size="19px" /></button>
+          </view>
+          <LessonHoursForm v-if="action" :action="action" :balance="selected.balance_hours" :saving="saving"
+            @confirm="saveHours" @cancel="action = null" />
+          <template v-else>
+            <view class="totals">
+              <view class="metric">
+                <text>剩余课时</text>
+                <text class="number" :class="{ low: selected.low_balance }">{{ formatHours(selected.balance_hours) }}</text>
+              </view>
+              <view class="metric"><text>已购课时</text><text class="number">{{ formatHours(selected.purchased_hours) }}</text></view>
+              <view class="metric"><text>已用课时</text><text class="number">{{ formatHours(selected.used_hours) }}</text></view>
+            </view>
+            <view class="history-title">最近流水</view>
+            <view v-if="ledgerLoading" class="hint">正在加载流水…</view>
+            <view v-else-if="ledgerError" class="hint error" @tap="open(selected)">{{ ledgerError }}，点此重试</view>
+            <view v-else-if="!ledger.length" class="hint empty">
+              <wd-icon name="time" size="24px" />
+              <text>暂无课时流水</text>
+            </view>
+            <scroll-view v-else scroll-y class="history">
+              <view v-for="entry in ledger" :key="entry.id" class="entry">
+                <view class="row">
+                  <text>{{ entry.ref_type === 'reversal' ? '冲正返还' : typeLabel[entry.type] || entry.type }}</text>
+                  <text class="delta" :class="{ debit: entry.delta_hours < 0 }">{{ entry.delta_hours > 0 ? "+" : "" }}{{ formatHours(entry.delta_hours) }}</text>
+                </view>
+                <view class="row meta">
+                  <text>{{ fmt(entry.occurred_at) }} · 余 {{ formatHours(entry.balance_after) }} 课时</text>
+                  <template v-if="entry.type === 'consume' && session.isOwner">
+                    <text v-if="reversed.includes(entry.id)">已冲正</text>
+                    <text v-else class="undo" @tap="reverse(entry)">冲正</text>
+                  </template>
+                </view>
+                <text v-if="entry.reason" class="meta">{{ entry.reason }}</text>
+              </view>
+            </scroll-view>
+            <view v-if="session.isOwner" class="sheet-actions">
+              <button class="adjust" :disabled="saving || ledgerLoading" @tap="action = 'adjust'">调整课时</button>
+              <button class="purchase" :disabled="saving || ledgerLoading" @tap="action = 'purchase'">充值课时</button>
+            </view>
+          </template>
+        </view>
       </view>
-    </view>
     </template>
 
     <template v-else>
@@ -443,15 +461,121 @@ onShow(() => {
   </view>
 </template>
 
-<style lang="scss">
-@import "@/styles/tokens.scss";
-.page { min-height: 100vh; background: $hm-bg; padding: 24rpx 24rpx 60rpx; }
-.head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 20rpx; }
-.title { font-size: 34rpx; font-weight: 700; }
-.sub { color: $hm-muted; font-size: 23rpx; }
-.tabs { display: flex; gap: 8rpx; margin-bottom: 20rpx; border-bottom: 1rpx solid $hm-rule; }
-.tab { padding: 14rpx 26rpx; font-size: 26rpx; color: $hm-muted; border-bottom: 3rpx solid transparent; }
-.tab.on { color: $hm-primary-strong; border-bottom-color: $hm-primary; font-weight: 600; }
+<style lang="scss" scoped>
+@use "@/styles/tokens.scss" as *;
+
+.page {
+  min-height: 100vh;
+  box-sizing: border-box;
+  background: $hm-bg;
+  padding: 0 $hm-inset calc(24px + env(safe-area-inset-bottom));
+  font-size: $hm-body;
+  color: $hm-ink;
+  font-variant-numeric: tabular-nums;
+}
+.tabs {
+  display: flex;
+  margin: 0 (-$hm-inset) $hm-inset;
+  background: $hm-surface;
+  border-bottom: 1px solid $hm-rule;
+}
+.tab {
+  flex: 1;
+  text-align: center;
+  position: relative;
+  line-height: 46px;
+  color: $hm-subtle;
+}
+.tab.on { color: $hm-primary-strong; font-weight: 600; }
+.tab.on::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 36px;
+  height: 3px;
+  background: $hm-primary;
+  border-radius: 2px;
+}
+.sub, .meta, .account-meta, .grade, .metric {
+  font-size: $hm-caption;
+  color: $hm-subtle;
+  line-height: 1.5;
+}
+.account-meta, .row, .account, .sheet-head, .student, .sheet-actions, .totals {
+  display: flex;
+  align-items: center;
+}
+.account-meta, .row { justify-content: space-between; gap: 8px; }
+.account-meta { margin: 0 2px 10px; }
+.accounts { background: $hm-surface; border-radius: 8px; padding: 0 $hm-inset; }
+.account { gap: 12px; padding: 14px 0; color: $hm-subtle; }
+.account + .account, .entry + .entry { border-top: 1px solid $hm-rule; }
+.pressed { background: $hm-bg; }
+.identity, .student { min-width: 0; flex: 1; }
+.student { gap: 8px; }
+.name, .sheet-title { color: $hm-ink; font-weight: 600; overflow-wrap: anywhere; }
+.grade {
+  flex-shrink: 0;
+  background: $hm-selected;
+  color: $hm-primary-strong;
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.meta { margin-top: 4px; overflow-wrap: anywhere; }
+text.meta { display: block; }
+.remaining { text-align: right; }
+.number { display: block; font-weight: 600; font-size: $hm-heading; line-height: 1.2; color: $hm-ink; }
+.remaining .number, .metric:first-child .number { color: $hm-primary-strong; }
+.remaining .low, .metric:first-child .low, .balance.low { color: $hm-danger; }
+.balance { color: $hm-primary; flex-shrink: 0; }
+.mask { position: fixed; inset: 0; background: rgba($hm-console, 0.4); z-index: 30; }
+.sheet {
+  position: absolute;
+  bottom: 0;
+  width: 100%;
+  max-height: 90vh;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: $hm-inset $hm-inset calc($hm-inset + env(safe-area-inset-bottom));
+  border-radius: $hm-inset $hm-inset 0 0;
+  background: $hm-surface;
+}
+.account-sheet { padding: 6px 0 calc($hm-inset + env(safe-area-inset-bottom)); }
+.sheet-head { justify-content: space-between; }
+.account-sheet .sheet-head { padding: 4px 6px 10px $hm-inset; }
+.sheet-title { font-size: $hm-heading; }
+.tool {
+  margin: 0;
+  padding: 0;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: transparent;
+  color: $hm-subtle;
+}
+.tool::after, .sheet-actions button::after { border: 0; }
+.totals { padding: $hm-inset 0; background: $hm-bg; }
+.metric { flex: 1; min-width: 0; text-align: center; overflow-wrap: anywhere; }
+.metric + .metric { border-left: 1px solid $hm-rule; }
+.metric .number { margin-top: 4px; }
+.history-title { padding: $hm-inset $hm-inset 0; font-weight: 600; }
+.history { max-height: 36vh; }
+.entry { padding: 12px 0; margin: 0 $hm-inset; }
+.delta { font-weight: 600; color: $hm-primary; }
+.debit { color: $hm-ink; }
+.undo { padding: 10px; margin: -10px; color: $hm-primary; }
+.hint { color: $hm-subtle; text-align: center; padding: 32px 0; font-size: $hm-caption; }
+.empty { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 8px; }
+.error { color: $hm-danger; }
+.sheet-actions { border-top: 1px solid $hm-rule; gap: 12px; padding: $hm-inset $hm-inset 0; }
+.sheet-actions button { margin: 0; flex: 1; padding: 0; font-weight: 600; font-size: $hm-body; line-height: 46px; border-radius: 8px; }
+.sheet-actions button[disabled] { opacity: 0.55; }
+.purchase { background: $hm-primary-strong; color: $hm-surface; }
+.adjust { background: $hm-selected; color: $hm-primary-strong; }
 .head-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16rpx; }
 .btn.small { margin: 0; padding: 0 20rpx; height: 60rpx; line-height: 60rpx; font-size: 23rpx; }
 .picker { background: $hm-paper-deep; border-radius: 12rpx; padding: 22rpx 20rpx; font-size: 25rpx; text-align: center; margin-top: 16rpx; }
@@ -466,30 +590,7 @@ onShow(() => {
 .badge.upcoming { color: #b45309; }
 .link.danger { color: $hm-danger; }
 .card { background: $hm-surface; border: 1rpx solid $hm-rule; border-radius: $hm-radius; padding: 24rpx; margin-bottom: 16rpx; }
-.row { display: flex; justify-content: space-between; align-items: center; }
-.name { font-size: 29rpx; font-weight: 600; }
-.balance { font-size: 26rpx; color: $hm-primary; }
-.balance.low { color: $hm-danger; }
-.meta { display: block; color: $hm-muted; font-size: 23rpx; margin-top: 6rpx; }
-.sheet { position: fixed; left: 0; right: 0; bottom: 0; background: $hm-surface; border-top: 1rpx solid $hm-rule; border-radius: $hm-radius $hm-radius 0 0; padding: 26rpx 26rpx 40rpx; max-height: 86vh; overflow-y: auto; z-index: 31; }
-.mask { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.45); z-index: 30; }
-.mask .sheet { border-top: none; }
-.sheet-head { display: flex; justify-content: space-between; align-items: center; }
-.sheet-title { font-size: 28rpx; font-weight: 600; }
+.btn { background: $hm-primary; color: $hm-surface; font-size: $hm-body; border-radius: 8px; }
 .link { color: $hm-primary; font-size: 25rpx; }
 .input { margin-top: 18rpx; height: 88rpx; line-height: 88rpx; background: $hm-paper-deep; border-radius: 12rpx; padding: 0 20rpx; font-size: 26rpx; box-sizing: border-box; }
-.sheet-actions { display: flex; margin-top: 22rpx; }
-.btn { background: $hm-primary; color: #fff; font-size: 26rpx; border-radius: 12rpx; margin-right: 16rpx; padding: 0 32rpx; }
-.btn.ghost { background: transparent; color: $hm-primary; border: 1rpx solid $hm-primary; }
-.btn.danger { width: 100%; margin: 12rpx 0 0; background: rgba(179, 38, 30, 0.06); color: $hm-danger; border: 1rpx solid rgba(179, 38, 30, 0.35); }
-.card-title { display: block; font-size: 26rpx; font-weight: 600; margin-top: 30rpx; }
-.ledger-row { border-top: 1rpx solid $hm-rule; padding: 16rpx 0; display: flex; flex-wrap: wrap; align-items: baseline; }
-.ledger-type { font-size: 24rpx; width: 90rpx; }
-.ledger-delta { font-size: 26rpx; color: $hm-primary; width: 110rpx; }
-.ledger-delta.minus { color: $hm-danger; }
-.ledger-meta { color: $hm-muted; font-size: 22rpx; }
-.ledger-reason { width: 100%; color: #475569; font-size: 23rpx; margin-top: 6rpx; }
-.hint { color: $hm-muted; text-align: center; padding: 40rpx 0; font-size: 25rpx; }
-.hint.small { padding: 16rpx 0; font-size: 23rpx; }
-.hint.error { color: $hm-danger; }
 </style>

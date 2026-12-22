@@ -23,7 +23,7 @@ func TestFollowAccess(t *testing.T) {
 	}{
 		{"owner", &Staff{Role: RoleOwner}, true},
 		{"assistant", &Staff{Role: RoleAssistant}, false},
-		{"system", &Staff{Role: RoleOwner, Hidden: true}, false},
+		{"system", &Staff{Role: RoleOwner, Hidden: true}, true},
 		{"anonymous", nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

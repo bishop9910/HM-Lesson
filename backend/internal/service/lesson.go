@@ -172,9 +172,6 @@ func (s *Server) ReverseLesson(ctx khttp.Context) error {
 	if err != nil {
 		return err
 	}
-	if staff.Hidden {
-		return fail(ctx, 403, "FORBIDDEN", "仅负责人可冲正")
-	}
 	uc, err := s.requireLessons(ctx)
 	if err != nil {
 		return err

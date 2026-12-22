@@ -8,6 +8,7 @@
     <view class="card">
       <button class="btn ghost" :loading="busy" @tap="downloadTemplate">下载模板</button>
       <button class="btn primary" :loading="busy" @tap="chooseFile">选择 Excel 文件</button>
+      <view v-if="fileError" class="hm-action-error">{{ fileError }}</view>
       <text class="hint">支持 .xlsx；单次最多 5000 行、5MB。手机号相同的学员会跳过。</text>
     </view>
 
@@ -51,6 +52,7 @@
 
 <script setup lang="ts">
 import { ref } from "vue";
+import { wechatActionError } from "@/utils/wechat-privacy";
 import { ApiError, request } from "@/utils/request";
 
 interface ImportIssue {
@@ -138,19 +140,27 @@ async function downloadTemplate(): Promise<void> {
   }
 }
 
+const fileError = ref("");
+
 function chooseFile(): void {
-  uni.chooseMessageFile({
-    count: 1,
-    type: "file",
-    extension: ["xlsx", "xls"],
-    success: (res) => {
-      const file = res.tempFiles?.[0];
-      if (file?.path) {
-        void readAndPreview(file.path);
-      }
-    },
-    fail: (err) => toast(err.errMsg || "未选择文件"),
-  });
+  if (busy.value) return;
+  fileError.value = "";
+  const fail = (error: unknown) => { fileError.value = wechatActionError(error, "file"); };
+  try {
+    uni.chooseMessageFile({
+      count: 1,
+      type: "file",
+      extension: ["xlsx", "xls"],
+      success: (res) => {
+        const file = res.tempFiles?.[0];
+        if (file?.path) void readAndPreview(file.path);
+        else fileError.value = "未获取到文件，请重新选择。";
+      },
+      fail,
+    });
+  } catch (error) {
+    fail(error);
+  }
 }
 
 async function readAndPreview(filePath: string): Promise<void> {

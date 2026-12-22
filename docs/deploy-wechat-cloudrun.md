@@ -492,6 +492,7 @@ await api.submitHomework({ taskId, text, fileIDs: [fileID] })
 - [ ] 日志无敏感信息
 - [ ] 备份已配置且做过一次恢复
 - [ ] 隐私协议、用户授权、订阅消息模板已配置
+- [ ] 在微信公众平台的《小程序用户隐私保护指引》中声明选中的文件，用于教师上传教学资料和导入学员名单。生效后重新编译，在开发者工具和真机分别验证能打开微信会话文件选择器。若 `wx.chooseMessageFile` 返回 `api scope is not declared in the privacy agreement`，检查当前 AppID 对应的声明及生效状态。
 - [ ] 体验版真机按 `docs/test-report.md` 的未验证清单走查
 
 ---

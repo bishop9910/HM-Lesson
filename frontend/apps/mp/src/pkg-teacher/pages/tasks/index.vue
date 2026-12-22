@@ -5,6 +5,7 @@ import TaskPager from "../../components/TaskPager.vue";
 import { useTaskPages } from "../../composables/task-pages";
 import { ApiError, request } from "@/utils/request";
 import { uploadImage } from "@/utils/cloud";
+import { useImagePicker } from "@/utils/wechat-privacy";
 import {
   STUDENT_GRADE_FILTERS,
   STUDENT_GROUP_FILTERS,
@@ -156,7 +157,10 @@ async function loadStudents(): Promise<void> {
   }
 }
 
+const { imageError, pickImages } = useImagePicker();
+
 function openCreate(): void {
+  imageError.value = "";
   showCreate.value = true;
   if (students.value.length === 0) void loadStudents();
 }
@@ -180,8 +184,7 @@ function applyTemplate(t: TaskTemplate): void {
   dueDate.value = `${d.getFullYear()}-${`${d.getMonth() + 1}`.padStart(2, "0")}-${`${d.getDate()}`.padStart(2, "0")}`;
   dueTime.value = `${`${d.getHours()}`.padStart(2, "0")}:${`${d.getMinutes()}`.padStart(2, "0")}`;
   showTemplates.value = false;
-  showCreate.value = true;
-  if (students.value.length === 0) void loadStudents();
+  openCreate();
 }
 
 async function saveTemplate(): Promise<void> {
@@ -217,10 +220,8 @@ function chooseTaskImages(): void {
     uni.showToast({ title: "最多 9 张", icon: "none" });
     return;
   }
-  uni.chooseImage({
+  pickImages({
     count: left,
-    sizeType: ["compressed"],
-    sourceType: ["camera", "album"],
     success: async (res) => {
       uploadingTask.value = true;
       try {
@@ -474,6 +475,7 @@ onShow(() => {
               <text class="upload-sub">拍照或相册，最多 9 张</text>
             </view>
           </view>
+          <view v-if="imageError" class="hm-action-error">{{ imageError }}</view>
           <view v-if="taskFiles.length" class="task-images">
             <view v-for="(f, i) in taskFiles" :key="f" class="thumb-wrap">
               <image :src="f" mode="aspectFill" class="thumb" @tap.stop="previewTask(taskFiles, f)" />

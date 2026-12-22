@@ -4,6 +4,7 @@ import { useReviewQueue } from "../../review-queue";
 import { onLoad } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
 import { uploadImage } from "@/utils/cloud";
+import { useImagePicker } from "@/utils/wechat-privacy";
 import { diffLines, type DiffRow } from "@/utils/text-diff";
 import {
   STUDENT_GRADE_FILTERS,
@@ -154,7 +155,10 @@ async function load(): Promise<void> {
   }
 }
 
+const { imageError, pickImages } = useImagePicker();
+
 function openReview(a: Assignment): void {
+  imageError.value = "";
   active.value = a;
   score.value = a.score === undefined ? "" : String(a.score);
   comment.value = a.comment || "";
@@ -169,10 +173,8 @@ function chooseReviewImages(): void {
     uni.showToast({ title: "最多 9 张", icon: "none" });
     return;
   }
-  uni.chooseImage({
+  pickImages({
     count: left,
-    sizeType: ["compressed"],
-    sourceType: ["camera", "album"],
     success: async (res) => {
       uploading.value = true;
       try {
@@ -413,6 +415,7 @@ onLoad((options) => {
           <text class="upload-label">批改照片（最多 9 张）</text>
           <text class="upload-btn" @tap="chooseReviewImages">{{ uploading ? "上传中…" : "拍照/相册" }}</text>
         </view>
+        <view v-if="imageError" class="hm-action-error">{{ imageError }}</view>
         <view v-if="reviewImages.length" class="images">
           <view v-for="(f, i) in reviewImages" :key="f" class="thumb-wrap">
             <image :src="f" mode="aspectFill" class="thumb" @tap="preview(reviewImages, f)" />

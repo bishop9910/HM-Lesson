@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { onLoad, onShow } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
 import { uploadImage } from "@/utils/cloud";
+import { useImagePicker } from "@/utils/wechat-privacy";
 import {
   readSelectedStudentId,
   resolveStudentId,
@@ -89,15 +90,17 @@ function onStudentChange(e: { detail: { value: number } }): void {
   void load();
 }
 
+const { imageError, pickImages } = useImagePicker();
+
 function openSheet(): void {
+  imageError.value = "";
   form.value = { title: "录播课练习提交", note: "", fileIDs: [] };
   sheet.value = true;
 }
 
 function chooseImages(): void {
-  uni.chooseImage({
+  pickImages({
     count: 9 - form.value.fileIDs.length,
-    sizeType: ["compressed"],
     success: async (res) => {
       uploading.value = true;
       try {
@@ -233,6 +236,7 @@ onShow(async () => {
           </view>
           <view v-if="form.fileIDs.length < 9" class="add" @tap="chooseImages">{{ uploading ? "…" : "+" }}</view>
         </view>
+        <view v-if="imageError" class="hm-action-error">{{ imageError }}</view>
         <button class="btn primary" :loading="saving" @tap="submit">提交</button>
         <button class="btn" @tap="sheet = false">取消</button>
       </view>

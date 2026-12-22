@@ -75,11 +75,15 @@ func (r *reversalRepo) ApplyLedger(_ context.Context, e *LedgerEntry) (*LessonAc
 func TestReversalPolicy(t *testing.T) {
 	repo := &reversalRepo{}
 	uc := NewLessonUsecase(repo)
-	for _, staff := range []*Staff{nil, {Role: RoleAssistant}, {Role: RoleOwner, Hidden: true}} {
+	for _, staff := range []*Staff{nil, {Role: RoleAssistant}} {
 		if _, err := uc.Reverse(context.Background(), staff, "s", "l", "reason"); !errors.Is(err, ErrForbidden) {
 			t.Fatal(err)
 		}
 	}
+	if _, err := uc.Reverse(context.Background(), &Staff{ID: "sys", Role: RoleOwner, Hidden: true}, "s", "l", "reason"); err != nil {
+		t.Fatalf("hidden owner should reverse: %v", err)
+	}
+	repo.entry = nil
 	actor := &Staff{ID: "a", Role: RoleOwner}
 	if _, err := uc.Reverse(context.Background(), actor, "s", "l", " "); !errors.Is(err, ErrInvalidLedger) {
 		t.Fatal(err)

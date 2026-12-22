@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import { onLoad } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
 import { uploadImage } from "@/utils/cloud";
+import { useImagePicker } from "@/utils/wechat-privacy";
 import { diffLines, type DiffRow } from "@/utils/text-diff";
 
 interface Submission {
@@ -92,6 +93,8 @@ async function load(): Promise<void> {
   }
 }
 
+const { imageError, pickImages } = useImagePicker();
+
 function chooseImages(): void {
   if (uploading.value) return;
   const left = 9 - fileIDs.value.length;
@@ -99,10 +102,8 @@ function chooseImages(): void {
     uni.showToast({ title: "最多 9 张", icon: "none" });
     return;
   }
-  uni.chooseImage({
+  pickImages({
     count: left,
-    sizeType: ["compressed"],
-    sourceType: ["camera", "album"],
     success: async (res) => {
       uploading.value = true;
       try {
@@ -205,6 +206,7 @@ onLoad((options) => {
           </view>
           <view v-if="fileIDs.length < 9" class="add" @tap="chooseImages">{{ uploading ? "…" : "+" }}</view>
         </view>
+        <view v-if="imageError" class="hm-action-error">{{ imageError }}</view>
         <button class="primary" :disabled="submitting || uploading" @tap="submit">{{ item.status === "returned" ? "重新提交" : "提交作业" }}</button>
       </view>
 

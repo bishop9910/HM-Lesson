@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, reactive, ref } from "vue";
+import { computed, onUnmounted, reactive, ref } from "vue";
 import { ApiError, request } from "@/utils/request";
-import { uploadMaterial } from "@/utils/cloud";
+import { fileLimit, useMaterialFiles, type MaterialFile } from "../composables/material-files";
 import type { Category } from "../composables/material-categories";
 import { gradeNames, gradeValues } from "../material-grades";
 
@@ -32,28 +32,7 @@ function onCategoryChange(event: { detail: { value: number | string } }) {
   emit("pick", Number(event.detail.value));
 }
 
-interface MaterialFile {
-  name: string;
-  file_id: string;
-  size?: number;
-}
-
-interface ChooseFileResult {
-  tempFiles: { name: string; path: string; size: number }[];
-}
-
-interface ChooseFileApi {
-  chooseMessageFile(options: {
-    count: number;
-    type: string;
-    extension: string[];
-    success: (res: ChooseFileResult) => void;
-    fail: () => void;
-  }): void;
-}
-
 const saving = ref(false);
-const uploading = ref(false);
 const form = reactive<{ title: string; description: string; grade: string; files: MaterialFile[] }>({
   title: props.draft?.title ?? "",
   description: props.draft?.description ?? "",
@@ -61,55 +40,26 @@ const form = reactive<{ title: string; description: string; grade: string; files
   files: [...(props.draft?.files ?? [])],
 });
 const gradeIndex = computed(() => gradeValues.indexOf(form.grade));
+const { choosing, uploading, fileError, chooseFiles, cancelChoice } = useMaterialFiles(form.files);
+const busy = computed(() => saving.value || choosing.value || uploading.value);
+onUnmounted(cancelChoice);
 
 function closeSheet() {
-  if (!saving.value && !uploading.value) emit("close");
+  if (choosing.value) cancelChoice();
+  else if (!busy.value) emit("close");
 }
 
 function onGradeChange(event: { detail: { value: number } }) {
   form.grade = gradeValues[event.detail.value] || "";
 }
 
-function chooseFiles() {
-  if (uploading.value || saving.value || form.files.length >= 9) return;
-  const wxApi = (globalThis as { wx?: ChooseFileApi }).wx;
-  if (!wxApi?.chooseMessageFile) {
-    uni.showToast({ title: "当前环境不支持选择文件", icon: "none" });
-    return;
-  }
-  uploading.value = true;
-  wxApi.chooseMessageFile({
-    count: 1,
-    type: "file",
-    extension: ["pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "jpg", "jpeg", "png", "zip"],
-    success: async (res) => {
-      const file = res.tempFiles?.[0];
-      if (!file) {
-        uploading.value = false;
-        return;
-      }
-      uni.showLoading({ title: "上传中" });
-      try {
-        const fileID = await uploadMaterial(file.path, file.name);
-        form.files.push({ name: file.name, file_id: fileID, size: file.size });
-      } catch (err) {
-        uni.showToast({ title: err instanceof Error ? err.message : "上传失败", icon: "none" });
-      } finally {
-        uploading.value = false;
-        uni.hideLoading();
-      }
-    },
-    fail: () => { uploading.value = false; },
-  });
-}
-
 function removeFile(index: number) {
-  if (saving.value) return;
+  if (busy.value) return;
   form.files.splice(index, 1);
 }
 
 async function submit() {
-  if (saving.value || uploading.value || unavailable.value) return;
+  if (busy.value || unavailable.value) return;
   if (!form.title.trim()) {
     uni.showToast({ title: "请填写标题", icon: "none" });
     return;
@@ -175,16 +125,19 @@ async function submit() {
       <view class="files">
         <view v-for="(file, index) in form.files" :key="file.file_id" class="file">
           <text class="file-name">{{ file.name }}</text>
-          <text class="file-del" @tap="removeFile(index)">移除</text>
+          <text v-if="!busy" class="file-del" @tap="removeFile(index)">移除</text>
         </view>
-        <view v-if="form.files.length < 9" class="btn" hover-class="press" @tap="chooseFiles">添加文件（最多 9 个）</view>
+        <view v-if="form.files.length < fileLimit" class="btn" hover-class="press" @tap="!saving && chooseFiles()">
+          {{ uploading ? "上传中…" : choosing ? "选择中…" : "添加文件（最多 9 个）" }}
+        </view>
+        <view v-if="fileError" class="hint file-del">{{ fileError }}</view>
       </view>
-      <button class="btn primary" :disabled="saving || uploading || unavailable" @tap="submit">
+      <button class="btn primary" :disabled="busy || unavailable" @tap="submit">
         <text v-if="saving">保存中…</text>
         <text v-else-if="draft">保存修改</text>
         <text v-else>保存为草稿</text>
       </button>
-      <view class="btn" hover-class="press" @tap="closeSheet">取消</view>
+      <view class="btn" hover-class="press" @tap="closeSheet">{{ choosing ? "取消选择" : "取消" }}</view>
     </view>
   </view>
 </template>
