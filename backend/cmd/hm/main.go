@@ -204,6 +204,7 @@ func main() {
 	router.GET("/api/v1/material-categories", authSrv.ListMaterialCategories)
 	router.POST("/api/v1/material-categories", authSrv.CreateMaterialCategory)
 	router.PATCH("/api/v1/material-categories/{id}", authSrv.UpdateMaterialCategory)
+	router.DELETE("/api/v1/material-categories/{id}", authSrv.DeleteMaterialCategory)
 	router.PUT("/api/v1/material-categories/{id}/visibility", authSrv.SetMaterialCategoryVisibility)
 	router.GET("/api/v1/materials", authSrv.ListMaterials)
 	router.POST("/api/v1/materials", authSrv.CreateMaterial)
@@ -332,7 +333,7 @@ func buildServices(cfg conf.Config, logger *slog.Logger) (*service.Server, *biz.
 	learning := biz.NewLearningUsecase(data.NewLearningRepo(db))
 	schedules := biz.NewScheduleUsecase(data.NewScheduleRepo(db))
 	materials := biz.NewMaterialUsecase(data.NewMaterialRepo(db))
-	// 资料分类与分组矩阵按蓝本表 7 幂等补齐（owner 改过的不覆盖）。
+	// 首次初始化补齐分类和矩阵，后续重启保留负责人维护的列表。
 	if created, merr := materials.EnsureDefaults(context.Background()); merr != nil {
 		logger.Warn("资料分类初始化失败，不影响其它功能", "error", merr)
 	} else if created > 0 {

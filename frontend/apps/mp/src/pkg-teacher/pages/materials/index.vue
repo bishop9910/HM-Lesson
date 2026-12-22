@@ -5,6 +5,7 @@
       <text class="hint">{{ materials.length }} 份 · {{ publishedCount }} 已发布</text>
     </view>
 
+    <view class="filters">
     <scroll-view class="chips" scroll-x>
       <view
         v-for="chip in categoryChips"
@@ -16,9 +17,11 @@
         {{ chip.name }}
       </view>
     </scroll-view>
+    <text v-if="session.isOwner" class="manage" @tap="manage = true">管理分类</text>
+    </view>
 
     <view class="toolbar">
-      <view class="btn" hover-class="press" @tap="load">{{ loading ? '刷新中…' : '刷新' }}</view>
+      <view class="btn" hover-class="press" @tap="refresh">{{ loading || categoriesLoading ? '刷新中…' : '刷新' }}</view>
       <view class="btn primary" hover-class="press" @tap="openCreate">新建资料</view>
     </view>
 
@@ -34,42 +37,37 @@
       <text class="meta">{{ item.category_name }} · {{ gradeLabel(item.grade) }} · {{ item.files.length }} 个附件</text>
       <text v-if="item.description" class="desc">{{ item.description }}</text>
       <view class="actions">
-        <button class="mini" @tap="openAudience(item)">可见范围</button>
+        <button v-if="session.isOwner" class="mini" @tap="openAudience(item)">可见范围</button>
         <button v-if="item.status !== 'published'" class="mini" @tap="publish(item)">发布</button>
         <button v-if="item.status === 'published'" class="mini" @tap="archive(item)">归档</button>
         <button class="mini danger" @tap="remove(item)">删除</button>
       </view>
     </view>
 
-    <view v-if="sheet" class="mask" @tap="closeSheet">
-      <view class="sheet" @tap.stop>
-        <text class="sheet-title">新建资料</text>
-        <input v-model="form.title" class="field" placeholder="标题（必填，≤200 字）" maxlength="200" />
-        <input
-          v-model="form.description"
-          class="field"
-          placeholder="说明（可选）"
-          maxlength="200"
-        />
-        <view class="row">
-          <picker :range="categoryNames" @change="onCategoryChange">
-            <view class="field picker">{{ currentCategoryName || "选择分类" }}</view>
-          </picker>
-          <picker :range="gradeNames" @change="onGradeChange">
-            <view class="field picker">{{ gradeLabel(form.grade) || "年级（可选）" }}</view>
-          </picker>
-        </view>
-        <view class="files">
-          <view v-for="(file, index) in form.files" :key="file.file_id" class="file">
-            <text class="file-name">{{ file.name }}</text>
-            <text class="file-del" @tap="removeFile(index)">移除</text>
-          </view>
-          <view v-if="form.files.length < 9" class="btn" hover-class="press" @tap="chooseFiles">添加文件（最多 9 个）</view>
-        </view>
-        <view class="btn primary" hover-class="press" @tap="submit">{{ saving ? '保存中…' : '保存为草稿' }}</view>
-        <view class="btn" hover-class="press" @tap="closeSheet">取消</view>
-      </view>
-    </view>
+    <MaterialDraft
+      v-if="sheet"
+      :owner="session.isOwner"
+      :category-names="categoryNames"
+      :category-index="categoryIndex"
+      :selected-category="selectedCategory"
+      :loading="categoriesLoading"
+      :failed="categoriesFailed"
+      @retry="loadCategories"
+      @pick="pickCategory"
+      @add="manage = true"
+      @close="sheet = false"
+      @saved="draftSaved"
+    />
+    <MaterialCategoryManager
+      v-if="manage && session.isOwner"
+      :categories="categories"
+      :loading="categoriesLoading"
+      :failed="categoriesFailed"
+      :adding="sheet"
+      @retry="loadCategories"
+      @close="manage = false"
+      @changed="categoryChanged"
+    />
 
     <view v-if="audienceSheet" class="mask" @tap="audienceSheet = false">
       <view class="sheet" @tap.stop>
@@ -92,11 +90,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from "vue";
+import { computed, ref } from "vue";
 import { onShow } from "@dcloudio/uni-app";
 
 import { ApiError, request } from "@/utils/request";
-import { uploadMaterial } from "@/utils/cloud";
+import { useSessionStore } from "@/stores/session";
+import MaterialDraft from "../../components/MaterialDraft.vue";
+import MaterialCategoryManager from "../../components/MaterialCategoryManager.vue";
+import { gradeNames, gradeValues } from "../../material-grades";
+import { useMaterialCategories } from "../../composables/material-categories";
 
 interface MaterialFile {
   name: string;
@@ -116,51 +118,23 @@ interface Material {
   published_at: string;
 }
 
-interface Category {
-  id: string;
-  code: string;
-  name: string;
-  visibility: Record<string, boolean>;
-}
-
-interface ChooseFileResult {
-  tempFiles: { name: string; path: string; size: number }[];
-}
-
-interface ChooseFileApi {
-  chooseMessageFile(options: {
-    count: number;
-    type: string;
-    extension: string[];
-    success: (res: ChooseFileResult) => void;
-    fail: () => void;
-  }): void;
-}
+const session = useSessionStore();
+const manage = ref(false);
 
 const statusLabel: Record<string, string> = { draft: "草稿", published: "已发布", archived: "已归档" };
-const gradeNames = ["通用", "初一", "初二", "初三", "高一", "高二", "高三", "其他"];
-const gradeValues = ["", "c1", "c2", "c3", "g1", "g2", "g3", "other"];
 
 const materials = ref<Material[]>([]);
-const categories = ref<Category[]>([]);
+const {
+  categories, categoryChips, categoryNames, categoryIndex, selectedCategory, categoriesFailed,
+  categoriesLoading, loadCategories, onCategoryChange, resetCategory, selectByID,
+} = useMaterialCategories();
 const categoryID = ref("");
 const loading = ref(false);
-const saving = ref(false);
 const error = ref("");
 const sheet = ref(false);
 
-const form = reactive<{ title: string; description: string; category_id: string; grade: string; files: MaterialFile[] }>({
-  title: "",
-  description: "",
-  category_id: "",
-  grade: "",
-  files: [],
-});
 
 const publishedCount = computed(() => materials.value.filter((item) => item.status === "published").length);
-const categoryChips = computed(() => [{ id: "", name: "全部" }, ...categories.value.map((c) => ({ id: c.id, name: c.name }))]);
-const categoryNames = computed(() => categories.value.map((c) => c.name));
-const currentCategoryName = computed(() => categories.value.find((c) => c.id === form.category_id)?.name || "");
 
 interface AudienceOption {
   type: "group" | "course" | "grade";
@@ -246,14 +220,12 @@ async function load() {
   }
 }
 
-async function loadCategories() {
-  try {
-    const res = await request<{ items: Category[] }>("/api/v1/material-categories", "GET");
-    categories.value = res.items || [];
-    if (!form.category_id && categories.value.length) form.category_id = categories.value[0].id;
-  } catch {
-    // 分类加载失败不阻塞列表。
+async function refresh() {
+  await loadCategories();
+  if (!categoriesFailed.value && !categories.value.some(item => item.id === categoryID.value)) {
+    categoryID.value = "";
   }
+  await load();
 }
 
 function selectCategory(id: string) {
@@ -262,84 +234,23 @@ function selectCategory(id: string) {
 }
 
 function openCreate() {
-  form.title = "";
-  form.description = "";
-  form.grade = "";
-  form.files = [];
-  if (categories.value.length) form.category_id = categories.value[0].id;
+  resetCategory();
   sheet.value = true;
 }
 
-function closeSheet() {
-  if (!saving.value) sheet.value = false;
+function pickCategory(index: number) {
+  onCategoryChange({ detail: { value: index } });
 }
 
-function onCategoryChange(event: { detail: { value: number } }) {
-  const picked = categories.value[event.detail.value];
-  if (picked) form.category_id = picked.id;
+function draftSaved() {
+  sheet.value = false;
+  void load();
 }
 
-function onGradeChange(event: { detail: { value: number } }) {
-  form.grade = gradeValues[event.detail.value] || "";
-}
-
-function chooseFiles() {
-  const wxApi = (globalThis as { wx?: ChooseFileApi }).wx;
-  if (!wxApi?.chooseMessageFile) {
-    uni.showToast({ title: "当前环境不支持选择文件", icon: "none" });
-    return;
-  }
-  wxApi.chooseMessageFile({
-    count: 1,
-    type: "file",
-    extension: ["pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "jpg", "jpeg", "png", "zip"],
-    success: async (res) => {
-      const file = res.tempFiles?.[0];
-      if (!file) return;
-      uni.showLoading({ title: "上传中" });
-      try {
-        const fileID = await uploadMaterial(file.path, file.name);
-        form.files.push({ name: file.name, file_id: fileID, size: file.size });
-      } catch (err) {
-        uni.showToast({ title: err instanceof Error ? err.message : "上传失败", icon: "none" });
-      } finally {
-        uni.hideLoading();
-      }
-    },
-    fail: () => undefined,
-  });
-}
-
-function removeFile(index: number) {
-  form.files.splice(index, 1);
-}
-
-async function submit() {
-  if (!form.title.trim()) {
-    uni.showToast({ title: "请填写标题", icon: "none" });
-    return;
-  }
-  if (!form.category_id) {
-    uni.showToast({ title: "请选择分类", icon: "none" });
-    return;
-  }
-  saving.value = true;
-  try {
-    await request("/api/v1/materials", "POST", {
-      category_id: form.category_id,
-      title: form.title,
-      description: form.description,
-      grade: form.grade,
-      files: form.files,
-    });
-    uni.showToast({ title: "已保存为草稿", icon: "success" });
-    sheet.value = false;
-    await load();
-  } catch (err) {
-    uni.showToast({ title: err instanceof ApiError ? err.message : "保存失败", icon: "none" });
-  } finally {
-    saving.value = false;
-  }
+async function categoryChanged(id: string) {
+  manage.value = false;
+  if (sheet.value && id) selectByID(id);
+  await refresh();
 }
 
 async function publish(item: Material) {
@@ -380,10 +291,7 @@ function remove(item: Material) {
   });
 }
 
-onShow(() => {
-  void loadCategories();
-  void load();
-});
+onShow(refresh);
 </script>
 
 <style lang="scss" scoped>
@@ -414,10 +322,9 @@ onShow(() => {
   color: $hm-muted;
 }
 
-.chips {
-  white-space: nowrap;
-  margin-bottom: 16rpx;
-}
+.filters { display: flex; align-items: center; margin-bottom: $hm-space; }
+.chips { flex: 1; min-width: 0; white-space: nowrap; }
+.manage { padding: calc($hm-space / 2) 0 calc($hm-space / 2) $hm-space; font-size: $hm-caption; color: $hm-primary; }
 
 .chip {
   display: inline-block;
@@ -563,57 +470,6 @@ onShow(() => {
   font-weight: 600;
   color: $hm-ink;
   margin-bottom: 16rpx;
-}
-
-.field {
-  width: 100%;
-  height: 88rpx;
-  line-height: 88rpx;
-  padding: 0 22rpx;
-  margin-bottom: 14rpx;
-  box-sizing: border-box;
-  border-radius: 14rpx;
-  border: 1rpx solid $hm-rule;
-  background: #fff;
-  font-size: 28rpx;
-  color: $hm-ink;
-}
-
-.picker {
-  color: $hm-ink;
-}
-
-.row {
-  display: flex;
-}
-
-.row .field {
-  flex: 1;
-}
-
-.files {
-  margin: 8rpx 0 16rpx;
-}
-
-.file {
-  display: flex;
-  justify-content: space-between;
-  padding: 12rpx 0;
-  font-size: 26rpx;
-  border-bottom: 1rpx dashed $hm-rule;
-}
-
-.file-name {
-  flex: 1;
-  color: $hm-ink;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.file-del {
-  margin-left: 16rpx;
-  color: $hm-danger;
 }
 
 .sheet .btn {

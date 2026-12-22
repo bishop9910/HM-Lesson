@@ -312,7 +312,9 @@ func (s *Server) CreateMaterialCategory(ctx khttp.Context) error {
 	if err := ctx.Bind(&body); err != nil {
 		return fail(ctx, http.StatusBadRequest, "BAD_REQUEST", "请求格式错误")
 	}
-	category, err := s.materials.CreateCategory(ctx, actor, body.Code, body.Name, body.Sort)
+	category, err := s.materials.SaveCategory(ctx, actor, biz.MaterialCategory{
+		Code: body.Code, Name: body.Name, Sort: body.Sort, Visibility: body.Visibility,
+	}, true)
 	if err != nil {
 		return s.mapMaterialError(ctx, err)
 	}
@@ -332,11 +334,27 @@ func (s *Server) UpdateMaterialCategory(ctx khttp.Context) error {
 	if err := ctx.Bind(&body); err != nil {
 		return fail(ctx, http.StatusBadRequest, "BAD_REQUEST", "请求格式错误")
 	}
-	category, err := s.materials.UpdateCategory(ctx, actor, ctx.Vars().Get("id"), body.Name, body.Sort)
+	category, err := s.materials.SaveCategory(ctx, actor, biz.MaterialCategory{
+		ID: ctx.Vars().Get("id"), Name: body.Name, Sort: body.Sort, Visibility: body.Visibility,
+	}, false)
 	if err != nil {
 		return s.mapMaterialError(ctx, err)
 	}
 	return ctx.JSON(http.StatusOK, map[string]any{"category": toMaterialCategoryDTO(category)})
+}
+
+func (s *Server) DeleteMaterialCategory(ctx khttp.Context) error {
+	actor, err := s.requireStaff(ctx, true)
+	if err != nil {
+		return err
+	}
+	if err := s.requireMaterials(ctx); err != nil {
+		return err
+	}
+	if err := s.materials.DeleteCategory(ctx, actor, ctx.Vars().Get("id")); err != nil {
+		return s.mapMaterialError(ctx, err)
+	}
+	return ctx.JSON(http.StatusOK, map[string]bool{"ok": true})
 }
 
 // SetMaterialCategoryVisibility 更新分组可见矩阵（owner）。
@@ -492,6 +510,10 @@ func (s *Server) mapMaterialError(ctx khttp.Context, err error) error {
 		return fail(ctx, http.StatusNotFound, "MATERIAL_NOT_FOUND", "资料不存在")
 	case errors.Is(err, biz.ErrMaterialCategoryNotFound):
 		return fail(ctx, http.StatusNotFound, "MATERIAL_CATEGORY_NOT_FOUND", "资料分类不存在")
+	case errors.Is(err, biz.ErrMaterialCategoryExists):
+		return fail(ctx, http.StatusConflict, "MATERIAL_CATEGORY_EXISTS", biz.ErrMaterialCategoryExists.Error())
+	case errors.Is(err, biz.ErrMaterialCategoryInUse):
+		return fail(ctx, http.StatusConflict, "MATERIAL_CATEGORY_IN_USE", biz.ErrMaterialCategoryInUse.Error())
 	case errors.Is(err, biz.ErrMaterialState):
 		return fail(ctx, http.StatusConflict, "MATERIAL_STATE", "资料当前状态不允许该操作")
 	case errors.Is(err, biz.ErrMaterialNoFiles):

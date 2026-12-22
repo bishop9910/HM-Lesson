@@ -40,6 +40,8 @@ var (
 	ErrMaterialNotFound = errors.New("资料不存在")
 	// ErrMaterialCategoryNotFound 分类不存在。
 	ErrMaterialCategoryNotFound = errors.New("资料分类不存在")
+	ErrMaterialCategoryExists   = errors.New("资料分类名称已存在")
+	ErrMaterialCategoryInUse    = errors.New("该分类下还有资料，无法删除")
 	// ErrInvalidMaterial 参数不合法。
 	ErrInvalidMaterial = errors.New("资料参数不合法")
 	// ErrMaterialNoFiles 发布前没有附件。
@@ -167,8 +169,8 @@ type MaterialRepo interface {
 	EnsureCategories(ctx context.Context, defaults []MaterialCategory) (int, error)
 
 	ListCategories(ctx context.Context) ([]MaterialCategory, error)
-	CreateCategory(ctx context.Context, id, code, name string, sort int) (*MaterialCategory, error)
-	UpdateCategory(ctx context.Context, id, name string, sort int) (*MaterialCategory, error)
+	SaveCategory(ctx context.Context, category MaterialCategory, create bool, actorID string) (*MaterialCategory, error)
+	DeleteCategory(ctx context.Context, id, actorID string) error
 	SetCategoryVisibility(ctx context.Context, categoryID string, visibility map[string]bool) (*MaterialCategory, error)
 
 	ListMaterials(ctx context.Context, filter MaterialFilter) ([]Material, error)
@@ -212,34 +214,52 @@ func (uc *MaterialUsecase) Categories(ctx context.Context) ([]MaterialCategory, 
 	return uc.repo.ListCategories(ctx)
 }
 
-// CreateCategory 新建分类（owner 维护）。
-func (uc *MaterialUsecase) CreateCategory(ctx context.Context, actor *Staff, code, name string, sort int) (*MaterialCategory, error) {
+// SaveCategory 同时保存名称与默认分组，修改时不传分组则保留原配置。
+func (uc *MaterialUsecase) SaveCategory(ctx context.Context, actor *Staff, item MaterialCategory, create bool) (*MaterialCategory, error) {
 	if actor == nil || actor.Role != RoleOwner {
 		return nil, ErrForbidden
 	}
-	code = strings.TrimSpace(code)
-	name = strings.TrimSpace(name)
-	if code == "" || name == "" || len([]rune(name)) > 64 {
+	item.Name = strings.TrimSpace(item.Name)
+	if item.Name == "" || len([]rune(item.Name)) > 64 {
 		return nil, ErrInvalidMaterial
 	}
-	switch code {
-	case CategoryClassHandout, CategoryOneOnOne, CategoryExam, CategoryTrial, CategoryEnrollment, CategoryRecording:
-	default:
+	if create {
+		item.ID = NewID()
+		item.Code = strings.TrimSpace(item.Code)
+		switch item.Code {
+		case "":
+			item.Code = strings.ReplaceAll(item.ID, "-", "")
+		case CategoryClassHandout, CategoryOneOnOne, CategoryExam, CategoryTrial, CategoryEnrollment, CategoryRecording:
+			if item.Visibility == nil && (item.Code == CategoryTrial || item.Code == CategoryEnrollment) {
+				item.Visibility = make(map[string]bool)
+				for _, group := range MaterialGroups {
+					item.Visibility[group] = true
+				}
+			}
+		default:
+			return nil, ErrInvalidMaterial
+		}
+	} else if strings.TrimSpace(item.ID) == "" {
 		return nil, ErrInvalidMaterial
 	}
-	return uc.repo.CreateCategory(ctx, NewID(), code, name, sort)
+	if create || item.Visibility != nil {
+		visibility, err := normalizeMaterialVisibility(item.Visibility)
+		if err != nil {
+			return nil, err
+		}
+		item.Visibility = visibility
+	}
+	return uc.repo.SaveCategory(ctx, item, create, actor.ID)
 }
 
-// UpdateCategory 改分类名/排序。
-func (uc *MaterialUsecase) UpdateCategory(ctx context.Context, actor *Staff, id, name string, sort int) (*MaterialCategory, error) {
+func (uc *MaterialUsecase) DeleteCategory(ctx context.Context, actor *Staff, id string) error {
 	if actor == nil || actor.Role != RoleOwner {
-		return nil, ErrForbidden
+		return ErrForbidden
 	}
-	name = strings.TrimSpace(name)
-	if name == "" || len([]rune(name)) > 64 {
-		return nil, ErrInvalidMaterial
+	if strings.TrimSpace(id) == "" {
+		return ErrInvalidMaterial
 	}
-	return uc.repo.UpdateCategory(ctx, id, name, sort)
+	return uc.repo.DeleteCategory(ctx, id, actor.ID)
 }
 
 // SetCategoryVisibility 更新分组可见矩阵，缺省分组按 false 补齐。
@@ -247,6 +267,14 @@ func (uc *MaterialUsecase) SetCategoryVisibility(ctx context.Context, actor *Sta
 	if actor == nil || actor.Role != RoleOwner {
 		return nil, ErrForbidden
 	}
+	normalized, err := normalizeMaterialVisibility(visibility)
+	if err != nil {
+		return nil, err
+	}
+	return uc.repo.SetCategoryVisibility(ctx, categoryID, normalized)
+}
+
+func normalizeMaterialVisibility(visibility map[string]bool) (map[string]bool, error) {
 	normalized := make(map[string]bool, len(MaterialGroups))
 	for _, g := range MaterialGroups {
 		normalized[g] = visibility[g]
@@ -256,7 +284,7 @@ func (uc *MaterialUsecase) SetCategoryVisibility(ctx context.Context, actor *Sta
 			return nil, ErrInvalidMaterial
 		}
 	}
-	return uc.repo.SetCategoryVisibility(ctx, categoryID, normalized)
+	return normalized, nil
 }
 
 // Materials 老师端列表（含草稿与归档）。

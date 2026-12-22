@@ -63,7 +63,7 @@ pkg/                    # authz、wx、notify、storage、xlsx、idgen
 - 任务/模板/批阅/作业档案、录播提交
 - 排课表（教师端 CRUD、课程类型 `course_types`、课程/分组筛选）与家长只读课表 `GET /portal/schedules`
 - 家长自助预约（`GET /portal/slots`、`GET /portal/bookings`、`POST /portal/bookings`、`POST /portal/bookings/{id}/cancel`，Q40=A/ADR-048）、教师预约审核、课时
-- 资料分类/资料/audience/下载
+- 资料分类/资料/audience/下载。资料库「管理分类」仅 owner 可见。首次启动新版在 settings 写入 material_categories_initialized 并补齐 6 个默认分类，后续重启不再恢复已删除的默认项。先发后端，再更新小程序。回退旧后端会恢复已删默认项，保留自定义分类。
 - 通知/回执/导出、班课、看板、系统维护
 
 ### 4.2 小程序页面

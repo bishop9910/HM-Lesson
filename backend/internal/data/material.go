@@ -92,6 +92,20 @@ func encodeMaterialFiles(files []biz.MaterialFile) any {
 
 func (r *materialRepo) EnsureCategories(ctx context.Context, defaults []biz.MaterialCategory) (int, error) {
 	created := 0
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Exec("INSERT IGNORE INTO settings (key_name, value_json) VALUES ('material_categories_initialized', 'true')")
+		if result.Error != nil || result.RowsAffected == 0 {
+			return result.Error
+		}
+		var err error
+		created, err = (&materialRepo{db: tx}).seedCategories(ctx, defaults)
+		return err
+	})
+	return created, err
+}
+
+func (r *materialRepo) seedCategories(ctx context.Context, defaults []biz.MaterialCategory) (int, error) {
+	created := 0
 	for _, item := range defaults {
 		result := r.db.WithContext(ctx).Exec(
 			`INSERT IGNORE INTO material_categories (id, code, name, sort, created_at, updated_at)
@@ -203,47 +217,108 @@ FROM material_categories c WHERE c.id = ?`, id).Scan(&rows).Error
 	}, nil
 }
 
-func (r *materialRepo) CreateCategory(ctx context.Context, id, code, name string, sort int) (*biz.MaterialCategory, error) {
-	err := r.db.WithContext(ctx).Exec(
-		`INSERT INTO material_categories (id, code, name, sort, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, NOW(3), NOW(3))`,
-		id, code, name, sort,
-	).Error
-	if err != nil {
-		if isDuplicate(err) {
-			return nil, biz.ErrInvalidMaterial
-		}
-		return nil, err
+// 分类是低频字典。对初始化标记加行锁，串行校验名称和写入，包含空表首次新增的情形。
+func lockCategories(tx *gorm.DB) error {
+	var key string
+	if err := tx.Raw("SELECT key_name FROM settings WHERE key_name = 'material_categories_initialized' FOR UPDATE").Row().Scan(&key); err != nil {
+		return err
 	}
-	for _, group := range biz.MaterialGroups {
-		visible := 0
-		if code == biz.CategoryTrial || code == biz.CategoryEnrollment {
-			visible = 1
-		}
-		if err := r.db.WithContext(ctx).Exec(
-			`INSERT IGNORE INTO material_visibility (category_id, group_code, visible) VALUES (?, ?, ?)`,
-			id, group, visible,
-		).Error; err != nil {
-			return nil, err
-		}
-	}
-	return r.categoryByID(ctx, id)
+	return nil
 }
 
-func (r *materialRepo) UpdateCategory(ctx context.Context, id, name string, sort int) (*biz.MaterialCategory, error) {
-	result := r.db.WithContext(ctx).Exec(
-		`UPDATE material_categories SET name = ?, sort = ?, updated_at = NOW(3) WHERE id = ?`,
-		name, sort, id,
-	)
-	if result.Error != nil {
-		return nil, result.Error
-	}
-	if result.RowsAffected == 0 {
-		if _, err := r.categoryByID(ctx, id); err != nil {
-			return nil, err
+func (r *materialRepo) SaveCategory(ctx context.Context, item biz.MaterialCategory, create bool, actorID string) (*biz.MaterialCategory, error) {
+	var saved *biz.MaterialCategory
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockCategories(tx); err != nil {
+			return err
 		}
+		var count int
+		if err := tx.Raw("SELECT COUNT(*) FROM material_categories WHERE name = ? AND id <> ?", item.Name, item.ID).Row().Scan(&count); err != nil {
+			return err
+		}
+		if count > 0 {
+			return biz.ErrMaterialCategoryExists
+		}
+		repo := &materialRepo{db: tx}
+		var before *biz.MaterialCategory
+		var err error
+		action := "material_category.update"
+		if create {
+			action = "material_category.create"
+			err = tx.Exec("INSERT INTO material_categories (id, code, name, sort) VALUES (?, ?, ?, ?)", item.ID, item.Code, item.Name, item.Sort).Error
+			if err != nil && isDuplicate(err) {
+				return biz.ErrMaterialCategoryExists
+			}
+		} else {
+			before, err = repo.categoryByID(ctx, item.ID)
+			if err != nil {
+				return err
+			}
+			err = tx.Exec("UPDATE material_categories SET name = ?, sort = ? WHERE id = ?", item.Name, item.Sort, item.ID).Error
+		}
+		if err != nil {
+			return err
+		}
+		if item.Visibility != nil {
+			saved, err = repo.SetCategoryVisibility(ctx, item.ID, item.Visibility)
+		} else {
+			saved, err = repo.categoryByID(ctx, item.ID)
+		}
+		if err != nil {
+			return err
+		}
+		return recordCategoryAudit(ctx, tx, actorID, action, item.ID, before, saved)
+	})
+	return saved, err
+}
+
+func (r *materialRepo) DeleteCategory(ctx context.Context, id, actorID string) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockCategories(tx); err != nil {
+			return err
+		}
+		// 锁定外键父行，防止检查后又创建引用该分类的资料。
+		var locked string
+		err := tx.Raw("SELECT id FROM material_categories WHERE id = ? FOR UPDATE", id).Row().Scan(&locked)
+		if err == sql.ErrNoRows {
+			return biz.ErrMaterialCategoryNotFound
+		}
+		if err != nil {
+			return err
+		}
+		var count int
+		if err := tx.Raw("SELECT COUNT(*) FROM materials WHERE category_id = ?", id).Row().Scan(&count); err != nil {
+			return err
+		}
+		if count > 0 {
+			return biz.ErrMaterialCategoryInUse
+		}
+		before, err := (&materialRepo{db: tx}).categoryByID(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := tx.Exec("DELETE FROM material_visibility WHERE category_id = ?", id).Error; err != nil {
+			return err
+		}
+		if err := tx.Exec("DELETE FROM material_categories WHERE id = ?", id).Error; err != nil {
+			return err
+		}
+		return recordCategoryAudit(ctx, tx, actorID, "material_category.delete", id, before, nil)
+	})
+}
+
+func recordCategoryAudit(ctx context.Context, tx *gorm.DB, actorID, action, id string, before, after *biz.MaterialCategory) error {
+	summary := func(item *biz.MaterialCategory) string {
+		if item == nil {
+			return ""
+		}
+		raw, _ := json.Marshal(item)
+		return string(raw)
 	}
-	return r.categoryByID(ctx, id)
+	return (&OpsRepo{db: tx}).RecordAudit(ctx, biz.AuditEntry{
+		ID: biz.NewID(), ActorType: "staff", ActorID: actorID, Action: action, TargetType: "material_category", TargetID: id,
+		BeforeSummary: summary(before), AfterSummary: summary(after),
+	})
 }
 
 func (r *materialRepo) SetCategoryVisibility(ctx context.Context, categoryID string, visibility map[string]bool) (*biz.MaterialCategory, error) {
