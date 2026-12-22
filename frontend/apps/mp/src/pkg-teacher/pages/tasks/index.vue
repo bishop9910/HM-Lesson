@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { onShow } from "@dcloudio/uni-app";
+import TaskPager from "../../components/TaskPager.vue";
+import { useTaskPages } from "../../composables/task-pages";
 import { ApiError, request } from "@/utils/request";
 import { uploadImage } from "@/utils/cloud";
 import {
@@ -77,16 +79,14 @@ const filters = [
   { value: "closed", label: "已结束" },
 ];
 
-const tasks = ref<Task[]>([]);
-const total = ref(0);
+const taskPages = useTaskPages<Task>();
+const { items: tasks, total, page, pages, loading, error } = taskPages;
 const status = ref("");
 const q = ref("");
 const courseType = ref("");
 const grade = ref("");
 const fromDate = ref("");
 const toDate = ref("");
-const loading = ref(false);
-const error = ref("");
 const showCreate = ref(false);
 const showTemplates = ref(false);
 const templates = ref<TaskTemplate[]>([]);
@@ -131,24 +131,20 @@ function fmt(iso?: string): string {
 }
 
 async function load(): Promise<void> {
-  loading.value = true;
-  error.value = "";
-  try {
-    const query = [`page=1`];
-    if (status.value) query.push(`status=${status.value}`);
-    if (q.value.trim()) query.push(`q=${encodeURIComponent(q.value.trim())}`);
-    if (courseType.value) query.push(`course_type=${courseType.value}`);
-    if (grade.value) query.push(`grade=${grade.value}`);
-    if (fromDate.value) query.push(`from=${encodeURIComponent(`${fromDate.value}T00:00:00+08:00`)}`);
-    if (toDate.value) query.push(`to=${encodeURIComponent(`${toDate.value}T23:59:59+08:00`)}`);
-    const res = await request<{ items: Task[]; total: number }>(`/api/v1/tasks?${query.join("&")}`, "GET");
-    tasks.value = res.items;
-    total.value = res.total;
-  } catch (e) {
-    error.value = e instanceof ApiError ? e.message : "加载失败";
-  } finally {
-    loading.value = false;
-  }
+  cancelSelect();
+  const query: string[] = [];
+  if (status.value) query.push(`status=${status.value}`);
+  if (q.value.trim()) query.push(`q=${encodeURIComponent(q.value.trim())}`);
+  if (courseType.value) query.push(`course_type=${courseType.value}`);
+  if (grade.value) query.push(`grade=${grade.value}`);
+  if (fromDate.value) query.push(`from=${encodeURIComponent(`${fromDate.value}T00:00:00+08:00`)}`);
+  if (toDate.value) query.push(`to=${encodeURIComponent(`${toDate.value}T23:59:59+08:00`)}`);
+  await taskPages.search(query.join("&"));
+}
+
+async function turnPage(next: number) {
+  if (selecting.value || batchBusy.value) return;
+  if (await taskPages.change(next)) uni.pageScrollTo({ scrollTop: 0, duration: 0 });
 }
 
 async function loadStudents(): Promise<void> {
@@ -336,7 +332,7 @@ async function batchDeleteTasks(): Promise<void> {
     }
     uni.showToast({ title: `已删除 ${ok} 个任务`, icon: "success" });
     cancelSelect();
-    await load();
+    await taskPages.refresh();
   } finally {
     batchBusy.value = false;
   }
@@ -366,13 +362,15 @@ async function batchClosePublished(): Promise<void> {
     }
     uni.showToast({ title: `已结束 ${ok} 个`, icon: "success" });
     cancelSelect();
-    await load();
+    await taskPages.refresh();
   } finally {
     batchBusy.value = false;
   }
 }
 
-onShow(load);
+onShow(() => {
+  if (!showCreate.value && !selecting.value) void taskPages.refresh();
+});
 </script>
 
 <template>
@@ -409,12 +407,14 @@ onShow(load);
     </view>
 
     <view v-if="loading" class="hint">加载中…</view>
-    <view v-else-if="error" class="hint error" @tap="load">{{ error }}，点此重试</view>
+    <view v-else-if="error" class="hint error" @tap="taskPages.retry()">{{ error }}，点此重试</view>
     <view v-else-if="tasks.length === 0" class="empty">
       <text class="empty-title">还没有任务</text>
       <text class="empty-sub">新建后选择学员下发，一人一条提交记录。</text>
     </view>
 
+    <template v-else>
+    <TaskPager :page="page" :pages="pages" :total="total" :disabled="selecting || batchBusy" @change="turnPage" />
     <view
       v-for="t in tasks"
       :key="t.id"
@@ -444,6 +444,9 @@ onShow(load);
       </view>
       <view class="bar"><view class="bar-in" :style="{ width: `${Math.round(t.submit_rate * 100)}%` }" /></view>
     </view>
+
+    <TaskPager :page="page" :pages="pages" :total="total" :disabled="selecting || batchBusy" @change="turnPage" />
+    </template>
 
     <view v-if="selecting" class="batchbar">
       <view class="batch-count">

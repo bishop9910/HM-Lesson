@@ -2,6 +2,8 @@
 import { computed, ref } from "vue";
 import { onLoad } from "@dcloudio/uni-app";
 
+import TaskPager from "../../components/TaskPager.vue";
+import { useTaskPages } from "../../composables/task-pages";
 import { ApiError, request } from "@/utils/request";
 import { diffLines, type DiffRow } from "@/utils/text-diff";
 import {
@@ -63,7 +65,8 @@ const mode = ref<"task" | "student">("task");
 const loading = ref(false);
 const error = ref("");
 
-const tasks = ref<TaskItem[]>([]);
+const taskPages = useTaskPages<TaskItem>();
+const { items: tasks, page, pages, total, loading: paging, error: pageError } = taskPages;
 const selectedTaskId = ref("");
 const taskTitle = ref("");
 const rows = ref<Assignment[]>([]);
@@ -147,9 +150,18 @@ function isLate(a: Assignment): boolean {
   return !a.submitted_at && !!a.due_at && new Date(a.due_at).getTime() < Date.now();
 }
 
-async function loadTasks(): Promise<void> {
-  const res = await request<{ items: TaskItem[] }>("/api/v1/tasks?page=1&page_size=100", "GET");
-  tasks.value = res.items;
+function clearTask() {
+  selectedTaskId.value = "";
+  taskTitle.value = "";
+  rows.value = [];
+}
+
+async function changeTaskPage(next: number) {
+  if (await taskPages.change(next)) clearTask();
+}
+
+async function retryTaskPage() {
+  if (await taskPages.retry()) clearTask();
 }
 
 async function loadStudents(): Promise<void> {
@@ -161,7 +173,7 @@ async function init(): Promise<void> {
   loading.value = true;
   error.value = "";
   try {
-    if (mode.value === "task") await loadTasks();
+    if (mode.value === "task") await taskPages.refresh();
     else await loadStudents();
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : "加载失败";
@@ -171,10 +183,10 @@ async function init(): Promise<void> {
 }
 
 async function switchMode(next: "task" | "student"): Promise<void> {
-  if (mode.value === next) return;
+  if (mode.value === next || loading.value || paging.value) return;
   mode.value = next;
-  taskTitle.value = "";
-  rows.value = [];
+  clearTask();
+  error.value = "";
   studentName.value = "";
   archive.value = [];
   picked.value = [];
@@ -182,13 +194,13 @@ async function switchMode(next: "task" | "student"): Promise<void> {
   if (list.length === 0) await init();
 }
 
-async function openTask(index: number): Promise<void> {
-  const item = tasks.value[index];
-  selectedTaskId.value = item.id;
-  taskTitle.value = item.title;
+async function openTask(id: string): Promise<void> {
+  if (loading.value || !id) return;
   loading.value = true;
   try {
-    const res = await request<{ assignments: Assignment[] }>(`/api/v1/tasks/${item.id}`, "GET");
+    const res = await request<{ task: TaskItem; assignments: Assignment[] }>(`/api/v1/tasks/${encodeURIComponent(id)}`, "GET");
+    selectedTaskId.value = res.task.id;
+    taskTitle.value = res.task.title;
     rows.value = res.assignments;
     scoreSort.value = "none";
     timeSort.value = "none";
@@ -244,9 +256,7 @@ function preview(fileID: string): void {
 onLoad((options) => {
   const taskID = typeof options?.task_id === "string" ? options.task_id : "";
   void init().then(async () => {
-    if (!taskID) return;
-    const index = tasks.value.findIndex((t) => t.id === taskID);
-    if (index >= 0) await openTask(index);
+    if (taskID) await openTask(taskID);
   });
 });
 </script>
@@ -263,12 +273,14 @@ onLoad((options) => {
       <view class="tab" :class="{ on: mode === 'student' }" @tap="switchMode('student')">按学员</view>
     </view>
 
-    <view v-if="loading" class="hint">加载中…</view>
+    <view v-if="loading || paging" class="hint">加载中…</view>
+    <view v-else-if="mode === 'task' && pageError" class="hint" @tap="retryTaskPage">{{ pageError }}，点我重试</view>
     <view v-else-if="error" class="hint" @tap="init">{{ error }}，点我重试</view>
 
     <template v-else-if="mode === 'task'">
+      <TaskPager :page="page" :pages="pages" :total="total" @change="changeTaskPage" />
       <view class="bar">
-        <picker :range="tasks" range-key="title" @change="openTask(Number($event.detail.value))">
+        <picker :range="tasks" range-key="title" :disabled="tasks.length === 0" @change="openTask(tasks[Number($event.detail.value)].id)">
           <view class="picker">{{ taskTitle || "选择任务" }}</view>
         </picker>
         <view class="sort" :class="{ on: scoreSort !== 'none' }" @tap="toggleScoreSort">
@@ -279,7 +291,7 @@ onLoad((options) => {
         </view>
       </view>
 
-      <view v-if="!selectedTaskId" class="hint">先选一个任务。</view>
+      <view v-if="!selectedTaskId" class="hint">{{ tasks.length ? "先选一个任务。" : "暂无任务" }}</view>
       <view v-else-if="rows.length === 0" class="hint">这个任务还没有下发记录。</view>
       <view v-for="a in sortedRows" :key="a.id" class="row" @tap="openDetail(a)">
         <view class="row-top">

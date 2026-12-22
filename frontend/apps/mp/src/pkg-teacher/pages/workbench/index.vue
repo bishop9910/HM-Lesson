@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { getUnreadCount } from "../../staff-notifications";
 import { onShow } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
 import { useSessionStore } from "@/stores/session";
@@ -65,8 +66,7 @@ async function load() {
         .then(res => { lessons.value = res.items.sort((a, b) => a.start_time.localeCompare(b.start_time)); }),
       request<{ total: number }>("/api/v1/recording-submissions?status=pending&page=1&page_size=1", "GET")
         .then(res => { counts.value.recording = res.total; }),
-      request<{ count: number }>("/api/v1/staff/notifications/unread-count", "GET")
-        .then(res => { counts.value.messages = res.count; }),
+      getUnreadCount().then(unread => { counts.value.messages = unread; }),
     ]);
     for (const result of results) {
       if (result.status !== "rejected") continue;

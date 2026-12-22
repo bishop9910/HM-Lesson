@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
+import { getUnreadCount } from "../../staff-notifications";
 import { onShow } from "@dcloudio/uni-app";
 import { ApiError, request } from "@/utils/request";
 import { useSessionStore } from "@/stores/session";
@@ -54,11 +55,7 @@ async function load(): Promise<void> {
       "GET",
     );
     items.value = res.items ?? [];
-    const c = await request<{ count: number }>(
-      "/api/v1/staff/notifications/unread-count",
-      "GET",
-    );
-    unread.value = c.count;
+    unread.value = await getUnreadCount();
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
       session.clear();
